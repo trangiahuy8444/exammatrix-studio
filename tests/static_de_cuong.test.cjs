@@ -445,3 +445,51 @@ test('Quy trinh linh hoat: tao de truoc khong can de cuong -> /api/revisions/fro
   const krAfter = KR.checkExam(data, exAfter);
   assert.equal(krAfter.passed, true, JSON.stringify(krAfter.errors));
 });
+
+test('Đề tạo linh hoạt từ ma trận không bị lỗi JSON (undefined blueprint) khi bấm /api/revisions/from-exam hoặc trộn đề', async () => {
+  const { fixture } = require('./static_api.test.cjs');
+  let data = fixture();
+  let r = await api.handle('/api/matrices/lock', {
+    id: 'M1',
+    expected_revision: 1,
+    confirmation: { confirmed_by: 'GV', confirmed_at: '2026-11-30', external_agreement: true }
+  }, data, env);
+  data = r.data;
+
+  // Tạo đề ở chế độ flexible: true (không gắn đề cương)
+  const gen = await api.handle('/api/exams/generate', {
+    title: 'Đề linh hoạt chưa gắn ĐC',
+    grade: 9,
+    subject_name: 'Tin học',
+    exam_type: 'GK1',
+    duration: 45,
+    matrix_id: 'M1',
+    revision_id: null,
+    flexible: true,
+    seed: 'flex-from-exam-json'
+  }, data, env);
+  data = gen.data;
+  const exBefore = gen.response.exam;
+  assert.equal(exBefore.revision_id, null);
+  assert.equal(exBefore.blueprint, null);
+
+  // Phải tạo & gắn đề cương từ đề linh hoạt thành công (không ném lỗi "Dữ liệu JSON không hợp lệ")
+  const revRes = await api.handle('/api/revisions/from-exam', {
+    exam_id: exBefore.id,
+    title: 'ĐC từ đề linh hoạt',
+    percent: 90
+  }, data, env);
+  data = revRes.data;
+  const exAfter = revRes.response.exam;
+  assert.equal(exAfter.verification.passed, true, JSON.stringify(exAfter.verification.errors));
+  assert.ok(!exAfter.verification.errors.some(e => e.code === 'snapshot' || e.code === 'revision'));
+
+  // Kiểm tra trộn đề từ đề vừa gắn cũng không gặp lỗi JSON
+  const perm = await api.handle('/api/exams/permute', {
+    id: exAfter.id,
+    codes: ['101', '102'],
+    shuffle_questions: true,
+    seed: 'perm-flex'
+  }, data, env);
+  assert.equal(perm.response.result.exams.length, 2);
+});

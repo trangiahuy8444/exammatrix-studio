@@ -79,6 +79,8 @@ test('app.js notify uses auto-dismiss top-layer floating toast without scrollInt
   assert(!appJs.includes('store.revisions[0]'), 'renderRevisions must not fall back to cross-grade store.revisions[0]');
   assert(appJs.includes("store.activeRevisionViewId=null;store.revCoverageExamId=null;"), 'setActiveGrade must clear cross-grade activeRevisionViewId');
   assert(appJs.includes('async function createRevisionFromExam(') && appJs.includes('data-create-rev-from-exam'), 'app.js must provide createRevisionFromExam two-way workflow button');
+  assert(appJs.includes("const showSimBox=createMode==='set'||Boolean(d.revision_id);") && appJs.includes('id="exam-no-rev-note"'), 'app.js must hide 90% similarity box when generating a single exam without revision');
+  assert(appJs.includes('flexible:Boolean(d.flexible_mode||(hasRev&&simPct<90))'), 'app.js generateExam must not force flexible mode for simPct<90 when no revision is attached');
   assert(appJs.includes('C.formatDateTime') && appJs.includes('C.createdAtOf'), 'app.js must use BankCore formatDateTime and createdAtOf across views');
   assert(stylesCss.includes('.rev-vis-cell') && stylesCss.includes('.rev-vis-compare'));
   assert(stylesCss.includes('.meta-time'), 'styles.css must define .meta-time');

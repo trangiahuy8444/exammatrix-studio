@@ -160,49 +160,65 @@
    if(t==='SHORT')return String(q.short_answer??'').trim().length>0||String(q.question||'').trim().length>0;
    return t==='ES'||t==='YN';
   };
-  const buildFlexibleSlots=(matrix,bankQuestions,ppctData)=>clone({
-   matrix,
-   slots:(matrix.slots||[]).map(slot=>{
-    const reqs=(slot.parts||[]).map(pt=>(matrix.requirements||[]).find(r=>r.id===pt.requirement_id)).filter(Boolean);
-    const mSubj=normSubj(matrix.subject_name||subject);
-    const slotKind=String(slot.kind||'').trim().toUpperCase();
-    const baseMatches=(bankQuestions||[]).filter(q=>flexTechnical(q)&&Number(q.grade)===Number(matrix.grade)&&normSubj(q.subject_name)===mSubj&&String(q.type||'').trim().toUpperCase()===slotKind);
-    const matchesPart=(q,pt)=>{
-     const r=(matrix.requirements||[]).find(x=>x.id===pt.requirement_id);
-     return r&&normLesson(q.lesson_code)===normLesson(r.lesson_code)&&normLevel(q.level)===normLevel(r.level);
-    };
-    const parts=slot.parts||[];
-    let matches=baseMatches.filter(q=>parts.every(pt=>matchesPart(q,pt)));
-    if(!matches.length&&parts.length>1){
-     matches=baseMatches.filter(q=>parts.some(pt=>matchesPart(q,pt)));
-    }
-    const expectedOutcomes=new Set();
-    reqs.forEach(r=>{
-     const les=(ppctData?.lessons||[]).find(l=>Number(l.grade)===Number(matrix.grade)&&normSubj(l.subject_name)===mSubj&&normLesson(l.lesson_code)===normLesson(r.lesson_code));
-     if(r.outcome_mode==='any'){(les?.outcomes||[]).forEach(o=>o&&expectedOutcomes.add(normText(o)));return;}
-     const out=les&&Array.isArray(les.outcomes)&&r.ppct_outcome_index!=null?les.outcomes[r.ppct_outcome_index]:'';
-     if(out)expectedOutcomes.add(normText(out));
-    });
-    const rankOf=q=>{
-     const app=q.review_status==='approved'?2:0;
-     const outOk=expectedOutcomes.has(normText(q.learning_outcome))?1:0;
-     return app+outOk;
-    };
-    const sorted=matches.slice().sort((a,b)=>rankOf(b)-rankOf(a));
-    const seenIds=new Set(),seenTexts=new Set(),candidates=[];
-    for(const q of sorted){
-     const qt=normText(q.question);
-     if(seenIds.has(q.id)||seenTexts.has(qt))continue;
-     seenIds.add(q.id);seenTexts.add(qt);
-     candidates.push({
-      ...clone(q),
-      content_hash:q.content_hash||engine.jsonDigest?.({question:q.question,options:q.options,correct:q.correct,rubric:q.rubric})||q.id,
-      recently_used:Array.isArray(q.recently_used)?clone(q.recently_used):[]
+  const buildFlexibleSlots=(matrix,bankQuestions,ppctData)=>{
+   const coreLib=root.BankCore||(typeof require==='function'?require('./core.js'):null);
+   const mSubj=normSubj(matrix.subject_name||subject);
+   return clone({
+    matrix,
+    slots:(matrix.slots||[]).map(slot=>{
+     const reqs=(slot.parts||[]).map(pt=>(matrix.requirements||[]).find(r=>r.id===pt.requirement_id)).filter(Boolean);
+     const slotKind=String(slot.kind||'').trim().toUpperCase();
+     const baseMatches=(bankQuestions||[]).filter(q=>flexTechnical(q)&&Number(q.grade)===Number(matrix.grade)&&normSubj(q.subject_name)===mSubj&&String(q.type||'').trim().toUpperCase()===slotKind);
+     const matchesPart=(q,pt)=>{
+      const r=(matrix.requirements||[]).find(x=>x.id===pt.requirement_id);
+      return r&&normLesson(q.lesson_code)===normLesson(r.lesson_code)&&normLevel(q.level)===normLevel(r.level);
+     };
+     const parts=slot.parts||[];
+     let matches=baseMatches.filter(q=>parts.every(pt=>matchesPart(q,pt)));
+     if(!matches.length&&parts.length>1){
+      matches=baseMatches.filter(q=>parts.some(pt=>matchesPart(q,pt)));
+     }
+     const reqOutcomeEntries=reqs.map(r=>{
+      const les=(ppctData?.lessons||[]).find(l=>Number(l.grade)===Number(matrix.grade)&&normSubj(l.subject_name)===mSubj&&normLesson(l.lesson_code)===normLesson(r.lesson_code));
+      if(r.outcome_mode==='any')return {r,les,any:true,want:null,out:''};
+      const want=(les&&coreLib&&typeof coreLib.resolveOutcome==='function')?coreLib.resolveOutcome(les,{id:r.ppct_outcome_id,index:r.ppct_outcome_index}):null;
+      const out=want?.text||(les&&Array.isArray(les.outcomes)&&r.ppct_outcome_index!=null?les.outcomes[r.ppct_outcome_index]:'')||r.text||'';
+      return {r,les,any:false,want,out};
      });
-    }
-    return {slot:clone(slot),requirements:clone(reqs),candidates};
-   })
-  }).slots;
+     const isExactOutcome=q=>{
+      if(!reqOutcomeEntries.length)return false;
+      return reqOutcomeEntries.every(entry=>{
+       if(normLesson(q.lesson_code)!==normLesson(entry.r.lesson_code))return false;
+       if(entry.les&&coreLib&&typeof coreLib.resolveOutcome==='function'){
+        const got=coreLib.resolveOutcome(entry.les,{id:q.learning_outcome_id,text:q.learning_outcome});
+        if(entry.any)return Boolean(got);
+        if(entry.want&&got)return entry.want.index===got.index;
+       }
+       const qOut=normText(q.learning_outcome);
+       if(!qOut)return false;
+       if(entry.any)return (entry.les?.outcomes||[]).some(o=>normText(o)===qOut);
+       return normText(entry.out)===qOut;
+      });
+     };
+     const exactSet=new Set(matches.filter(isExactOutcome).map(q=>q.id));
+     const rankOf=q=>(exactSet.has(q.id)?2:0)+(q.review_status==='approved'?1:0);
+     const sorted=matches.slice().sort((a,b)=>rankOf(b)-rankOf(a));
+     const seenIds=new Set(),seenTexts=new Set(),candidates=[],exactOutcomeIds=[];
+     for(const q of sorted){
+      const qt=normText(q.question);
+      if(seenIds.has(q.id)||seenTexts.has(qt))continue;
+      seenIds.add(q.id);seenTexts.add(qt);
+      if(exactSet.has(q.id))exactOutcomeIds.push(q.id);
+      candidates.push({
+       ...clone(q),
+       content_hash:q.content_hash||engine.jsonDigest?.({question:q.question,options:q.options,correct:q.correct,rubric:q.rubric})||q.id,
+       recently_used:Array.isArray(q.recently_used)?clone(q.recently_used):[]
+      });
+     }
+     return {slot:clone(slot),requirements:clone(reqs),candidates,exact_outcome_ids:exactOutcomeIds};
+    })
+   }).slots;
+  };
   const assignFlexibleSlots=(flexSlots,opts={})=>{
    if(flexSlots.length>500)fail('Vượt giới hạn 500 vị trí câu hỏi.');
    const revQs=Array.isArray(opts.revision?.questions)?opts.revision.questions:[];
@@ -258,16 +274,24 @@
      outCandidates.slice(0,diffCount).forEach(x=>outsideIdxSet.add(x.idx));
     }
    }
-   const ordered=flexSlots.map((entry,idx)=>({
-    idx,
-    slot:entry.slot,
-    requirements:entry.requirements||[],
-    cell:entry.cell||null,
-    pool:[...(entry.candidates||[])].sort((a,b)=>{
+   const ordered=flexSlots.map((entry,idx)=>{
+    const exactSet=Array.isArray(entry.exact_outcome_ids)&&entry.exact_outcome_ids.length?new Set(entry.exact_outcome_ids):null;
+    const isExactOc=exactSet?(q=>exactSet.has(q.id)?1:0):(()=>0);
+    const pool=[...(entry.candidates||[])].sort((a,b)=>{
      const revCmp=outsideIdxSet.has(idx)?(inRev(a)-inRev(b)):(inRev(b)-inRev(a));
-     return revCmp||(isApp(b)-isApp(a))||(rank(b)-rank(a))||seedKey(a).localeCompare(seedKey(b));
-    })
-   })).sort((a,b)=>a.pool.length-b.pool.length||a.idx-b.idx);
+     const ocCmp=isExactOc(b)-isExactOc(a);
+     return revCmp||ocCmp||(isApp(b)-isApp(a))||(rank(b)-rank(a))||seedKey(a).localeCompare(seedKey(b));
+    });
+    const exactCount=exactSet?pool.filter(q=>exactSet.has(q.id)).length:pool.length;
+    return {
+     idx,
+     slot:entry.slot,
+     requirements:entry.requirements||[],
+     cell:entry.cell||null,
+     exactCount,
+     pool
+    };
+   }).sort((a,b)=>(Math.min(a.pool.length,a.exactCount>0?a.exactCount:a.pool.length)-Math.min(b.pool.length,b.exactCount>0?b.exactCount:b.pool.length))||a.pool.length-b.pool.length||a.idx-b.idx);
    const usedIds=new Set(),usedTexts=new Set(),chosen=new Array(flexSlots.length);
    let attempts=0;
    function backtrack(pos){
@@ -365,7 +389,11 @@
    return {...legacy,passed:k.passed,valid:k.passed,errors:k.errors,warnings:[...(legacy.warnings||[]),...k.warnings],knowledge:k,decision:'kho_luat',
     legacy:{passed:legacy.passed,errors:legacy.errors},parity:legacy.passed===k.passed};
   }
-  async function refreshIntegrity(exam){exam.snapshot_integrity=await workflow.contentHash({questions:exam.questions,matrix:exam.matrix_snapshot||null,blueprint:exam.blueprint,revision:exam.revision_snapshot,ppct:exam.ppct_snapshot});}
+  async function refreshIntegrity(exam){
+   const snap={questions:exam.questions||[],matrix:exam.matrix_snapshot||null,blueprint:exam.blueprint??null,revision:exam.revision_snapshot??null,ppct:exam.ppct_snapshot??null};
+   if(typeof engine.jsonDigest==='function'){exam.snapshot_integrity=engine.jsonDigest(snap);return;}
+   exam.snapshot_integrity=await workflow.contentHash(clone(snap));
+  }
   async function transition(exam,action){
    own(exam);
    if(['submit','approve'].includes(action)){
@@ -837,10 +865,7 @@
     ex.coverage_targets=clone(coverageTargets);
     ex.updated_at=now();
     (ex.questions||[]).forEach(q=>{q.in_revision=revFpSet.has(mk(q));});
-    if(globalThis.crypto&&globalThis.crypto.subtle){await refreshIntegrity(ex);}
-    else if(typeof engine.jsonDigest==='function'){
-     ex.snapshot_integrity=engine.jsonDigest({questions:ex.questions,matrix:ex.matrix_snapshot||null,blueprint:ex.blueprint,revision:ex.revision_snapshot,ppct:ex.ppct_snapshot});
-    }
+    await refreshIntegrity(ex);
     ex.verification=verification(ex);
     if(ex.verification?.revision_criterion){
      ex.revision_check=ex.verification.revision_criterion;
@@ -1278,7 +1303,8 @@
      matrix_id:targetMatrix.id,
      matrix_version:targetMatrix.version,
      matrix_digest:targetMatrix.content_sha256||engine.matrixDigest?.(targetMatrix)||null,
-     matrix_snapshot:clone(targetMatrix)
+     matrix_snapshot:clone(targetMatrix),
+     blueprint:null
     }:{
      blueprint:clone(blueprint||[])
     }),
@@ -1299,7 +1325,7 @@
    if(typeof engine.fingerprint==='function'){
     const mk=engine.questionMatchKey||engine.fingerprint,revFps=new Set((rev?.questions||[]).map(rq=>mk(rq)));
     exam.questions.forEach(q=>{q.content_hash=engine.contentHash(q);q.source_content_hash=q.content_hash;q.source_snapshot_hash=engine.fingerprint(q);q.in_revision=Boolean(rev)&&revFps.has(mk(q));});
-    exam.snapshot_integrity=engine.jsonDigest({questions:exam.questions,matrix:exam.matrix_snapshot||null,blueprint:exam.blueprint,revision:exam.revision_snapshot,ppct:exam.ppct_snapshot});
+    exam.snapshot_integrity=engine.jsonDigest({questions:exam.questions,matrix:exam.matrix_snapshot||null,blueprint:exam.blueprint??null,revision:exam.revision_snapshot??null,ppct:exam.ppct_snapshot??null});
    }
    exam.verification=verification(exam);
    return exam;

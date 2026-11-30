@@ -174,3 +174,70 @@ test('Trộn đề: xáo ý a–d câu Đúng/Sai khi chọn, đáp án Đ/S đi
     assert.equal(st.find(s => s.text === 'Ý a').correct, true);
   }
 });
+
+test('Chế độ linh hoạt ưu tiên khớp đúng YCCĐ của từng ô Bảng 2 Đặc tả trước khi mượn YCCĐ khác', async () => {
+  const qs = bank();
+  // Thêm các câu cho B1 (MC, Biết) để mỗi YCCĐ có ít nhất 2 câu, và B2 (MC, Hiểu) mỗi YCCĐ ít nhất 2 câu.
+  // B1-0, B1-2, B1-4 thuộc YCCĐ 0; B1-1, B1-3, B1-5 thuộc YCCĐ 1.
+  // B2-0, B2-2, B2-4 thuộc YCCĐ 0; B2-1, B2-3, B2-5 thuộc YCCĐ 1.
+  // Cố tình gán 1 câu là Nháp để kích hoạt hoàn cảnh chạy Chế độ linh hoạt, đồng thời đặt sẵn 2 YCCĐ khác nhau trong cùng bài ở Bảng 2.
+  qs[0].review_status = 'draft';
+  const mSpec = {
+    id: 'MSPEC',
+    family_id: 'FSPEC',
+    title: 'Ma trận có YCCĐ riêng từng ô',
+    grade: 9,
+    subject_name: 'Tin học',
+    exam_type: 'GK1',
+    status: 'draft',
+    revision: 1,
+    version: 1,
+    mode: 'authored',
+    profile: 'THCS',
+    school_year: '2026-2027',
+    owner_name: 'Tổ Tin học',
+    campus: 'Cao Thắng',
+    duration: 45,
+    total_points: 10,
+    indicator_catalog: [],
+    reconciliation: { confirmed: true, issues: [] },
+    lessons: LESSONS.map(l => ({ lesson_code: l.lesson_code, title: l.lesson_name_source, topic: l.topic_source })),
+    requirements: [
+      { id: 'R1', lesson_code: 'B1', level: 'Biết', text: LESSONS[0].outcomes[0], ppct_outcome_index: 0, competency: 'NLa' },
+      { id: 'R2', lesson_code: 'B1', level: 'Biết', text: LESSONS[0].outcomes[1], ppct_outcome_index: 1, competency: 'NLb' },
+      { id: 'R3', lesson_code: 'B2', level: 'Hiểu', text: LESSONS[1].outcomes[0], ppct_outcome_index: 0, competency: 'NLc' },
+      { id: 'R4', lesson_code: 'B2', level: 'Hiểu', text: LESSONS[1].outcomes[1], ppct_outcome_index: 1, competency: 'NLc' },
+      { id: 'R5', lesson_code: 'B3', level: 'Vận dụng', text: LESSONS[2].outcomes[0], ppct_outcome_index: 0, competency: 'NLc' }
+    ],
+    slots: [
+      { id: 'S1', kind: 'MC', number: 1, parts: [{ id: 'P1', requirement_id: 'R1', points: 0.5 }] },
+      { id: 'S2', kind: 'MC', number: 2, parts: [{ id: 'P2', requirement_id: 'R1', points: 0.5 }] },
+      { id: 'S3', kind: 'MC', number: 3, parts: [{ id: 'P3', requirement_id: 'R2', points: 0.5 }] },
+      { id: 'S4', kind: 'MC', number: 4, parts: [{ id: 'P4', requirement_id: 'R2', points: 0.5 }] },
+      { id: 'S5', kind: 'MC', number: 5, parts: [{ id: 'P5', requirement_id: 'R3', points: 0.5 }] },
+      { id: 'S6', kind: 'MC', number: 6, parts: [{ id: 'P6', requirement_id: 'R3', points: 0.5 }] },
+      { id: 'S7', kind: 'MC', number: 7, parts: [{ id: 'P7', requirement_id: 'R4', points: 0.5 }] },
+      { id: 'S8', kind: 'MC', number: 8, parts: [{ id: 'P8', requirement_id: 'R4', points: 0.5 }] },
+      { id: 'S9', kind: 'ES', number: 1, parts: [{ id: 'P9', requirement_id: 'R5', points: 3 }] },
+      { id: 'S10', kind: 'ES', number: 2, parts: [{ id: 'P10', requirement_id: 'R5', points: 3 }] }
+    ]
+  };
+  let data = { bank: { questions: qs, ppct: { lessons: LESSONS } }, matrices: [mSpec], revisions: [], exams: [] };
+  data = (await api.handle('/api/matrices/lock', { id: 'MSPEC', expected_revision: 1, confirmation: { confirmed_by: 'GV', confirmed_at: '2026-11-30', external_agreement: true } }, data, env)).data;
+
+  for (const seed of ['s1', 's2', 's3', '2026']) {
+    const res = await api.handle('/api/exams/generate', {
+      title: 'Đề kiểm tra ưu tiên YCCĐ',
+      grade: 9,
+      subject_name: 'Tin học',
+      exam_type: 'GK1',
+      matrix_id: 'MSPEC',
+      revision_id: null,
+      flexible: true,
+      seed
+    }, data, env);
+    const exam = res.response.exam;
+    const cellErr = (exam.verification?.errors || []).find(e => e.code === 'matrix_cell');
+    assert.equal(cellErr, undefined, `Seed ${seed} không được lệch YCCĐ ô ma trận: ${JSON.stringify(cellErr)}`);
+  }
+});

@@ -6228,8 +6228,23 @@ function renderExams(){
  `</div>`;
  const simVal=Math.max(0,Math.min(100,Math.round(Number(d.similarity_percent??90))));
  const simPresets=[70,80,90,100];
+ const showSimBox=createMode==='set'||Boolean(d.revision_id);
+ const simBoxHtml=showSimBox
+  ?`<div class="callout" style="grid-column:1/-1;margin:4px 0;background:#f8fbff;border-color:#93c5fd">`+
+    `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">`+
+     `<strong id="exam-sim-label" style="color:var(--navy)">🎯 Mức độ tương đồng giữa Đề cương và Đề thi (${simVal}%)</strong>`+
+     `<div class="actions" style="gap:4px">${simPresets.map(v=>`<button type="button" class="export-link${simVal===v?' primary':''}" data-exam-sim-preset="${v}">${v}%</button>`).join('')}</div>`+
+    `</div>`+
+    `<div class="form-grid">`+
+     `<div class="field span2"><label for="exam-sim-pct">Tỉ lệ câu trùng Đề cương (%)</label><div class="sim-slider-wrap"><input id="exam-sim-pct" type="range" min="0" max="100" step="5" value="${esc(simVal)}"><input id="exam-sim-pct-num" type="number" min="0" max="100" step="1" value="${esc(simVal)}" style="width:74px"><span>%</span><span id="exam-sim-desc" class="small muted">(${simVal}% từ đề cương · ${100-simVal}% câu mới)</span></div></div>`+
+     `<div class="field"><label for="exam-sim-mode">Chế độ áp dụng</label><select id="exam-sim-mode"><option value="exact"${(d.similarity_mode||'exact')==='exact'?' selected':''}>Bám sát (${simVal}% đề cương, ${100-simVal}% ngoài)</option><option value="min"${d.similarity_mode==='min'?' selected':''}>Tối thiểu (≥ ${simVal}%, thường ra 100%)</option></select></div>`+
+    `</div>`+
+    (()=>{const revSel=currentRevisions().find(r=>r.id===d.revision_id);const ct=revSel?.coverage_targets;if(!ct||!Object.keys(ct).length)return '';const lbl={MC:'TN',YN:'Đ/S',SHORT:'TLN',ES:'TL'};return `<p class="small" style="margin:8px 0 0;color:#0267b1">✓ Áp dụng tỉ lệ theo dạng của đề cương: <strong>${esc(Object.entries(ct).map(([t,v])=>`${lbl[t]||t} ${v}%`).join(', '))}</strong></p>`;})()+
+    `<p id="exam-sim-note" class="small" style="margin:8px 0 0;color:#b45309"${simVal>=90?' hidden':''}>💡 Lưu ý: Quy chuẩn kiểm định chính thức khuyến nghị ≥ 90%. Mức dưới 90% vẫn tạo đề bình thường ở chế độ linh hoạt.</p>`+
+   `</div>`
+  :`<p id="exam-no-rev-note" class="small muted" style="grid-column:1/-1;margin:2px 0">💡 Chưa gắn đề cương nên bỏ qua tỉ lệ tương đồng 90%. Sau khi tạo đề xong, thầy/cô có thể gắn đề cương có sẵn hoặc bấm <strong>"Tạo &amp; gắn Đề cương từ đề này"</strong>.</p>`;
  const createViewHtml=`<form id="exam-form"><span id="browser-exam-draft" hidden></span>`+
-  `<div class="card exam-step-card"><div class="exam-step-head"><span class="exam-step-num">1</span><div><h2>Thông tin đề & Ma trận</h2><p>Chọn khối lớp, kì kiểm tra, ma trận nguồn và mức tương đồng với đề cương.</p></div></div>`+
+  `<div class="card exam-step-card"><div class="exam-step-head"><span class="exam-step-num">1</span><div><h2>Thông tin đề & Ma trận</h2><p>${showSimBox?'Chọn khối lớp, kì kiểm tra, ma trận nguồn và mức tương đồng với đề cương.':'Chọn khối lớp, kì kiểm tra và ma trận nguồn (chưa bắt buộc có đề cương trước).'}</p></div></div>`+
    `<div class="form-grid">`+
     `<div class="field"><label for="exam-grade">Khối lớp</label><select id="exam-grade">${gradeOptions(d.grade)}</select></div>`+
     `<div class="field"><label for="exam-period">Kì kiểm tra</label><select id="exam-period">${Object.entries(periodNames).map(([k,v])=>opt(k,v,k===d.exam_type)).join('')}</select></div>`+
@@ -6237,18 +6252,7 @@ function renderExams(){
     `<div class="field span2"><label for="exam-title">Tên đề kiểm tra</label><input id="exam-title" value="${esc(d.title)}" placeholder="${esc(periodNames[d.exam_type])} · ${esc(subject())} ${d.grade}" required></div>`+
     `<div class="field full"><label for="exam-template">Ma trận áp dụng</label><select id="exam-template">${mxs.map(m=>opt('mx:'+m.id,`Ma trận & đặc tả · ${m.title} · V${m.version}${C.createdAtOf(m)?' · '+date(C.createdAtOf(m)):''}`,m.id===d.matrix_id)).join('')}${!required?opt('','Tự thiết lập phân bố câu hỏi',!d.template_id&&!d.matrix_id):''}${templates.map(t=>opt(t.id,'Mẫu ma trận · '+t.title+(t.unsupported?' · Chưa hỗ trợ đầy đủ':''),t.id===d.template_id&&!d.matrix_id)).join('')}${required&&!templates.length&&!mxs.length?opt('','Chưa có ma trận đã khóa phù hợp',true):''}</select>${(!mxs.length&&!templates.length)?`<a href="#matrices" class="button export-link" style="margin-top:6px;width:fit-content">📐 Mở Ma trận & đặc tả để khóa ma trận</a>`:''}</div>`+
     `<div class="field full"><label for="exam-revision">Phiên bản đề cương dùng đối chiếu</label><select id="exam-revision">${opt('','Chưa gắn đề cương — Tạo đề trước, lập đề cương từ đề sau (không bắt buộc có trước)',!d.revision_id)}${currentRevisions().filter(r=>Number(r.grade)===Number(d.grade)).map(r=>opt(r.id,`${r.title} · ${countRecord(r)} câu${r.similarity_target_percent!=null?` · mục tiêu ${r.similarity_target_percent}%`:''} · ${date(r.created_at)}`,r.id===d.revision_id)).join('')}</select></div>`+
-    `<div class="callout" style="grid-column:1/-1;margin:4px 0;background:#f8fbff;border-color:#93c5fd">`+
-     `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">`+
-      `<strong id="exam-sim-label" style="color:var(--navy)">🎯 Mức độ tương đồng giữa Đề cương và Đề thi (${simVal}%)</strong>`+
-      `<div class="actions" style="gap:4px">${simPresets.map(v=>`<button type="button" class="export-link${simVal===v?' primary':''}" data-exam-sim-preset="${v}">${v}%</button>`).join('')}</div>`+
-     `</div>`+
-     `<div class="form-grid">`+
-      `<div class="field span2"><label for="exam-sim-pct">Tỉ lệ câu trùng Đề cương (%)</label><div class="sim-slider-wrap"><input id="exam-sim-pct" type="range" min="0" max="100" step="5" value="${esc(simVal)}"><input id="exam-sim-pct-num" type="number" min="0" max="100" step="1" value="${esc(simVal)}" style="width:74px"><span>%</span><span id="exam-sim-desc" class="small muted">(${simVal}% từ đề cương · ${100-simVal}% câu mới)</span></div></div>`+
-      `<div class="field"><label for="exam-sim-mode">Chế độ áp dụng</label><select id="exam-sim-mode"><option value="exact"${(d.similarity_mode||'exact')==='exact'?' selected':''}>Bám sát (${simVal}% đề cương, ${100-simVal}% ngoài)</option><option value="min"${d.similarity_mode==='min'?' selected':''}>Tối thiểu (≥ ${simVal}%, thường ra 100%)</option></select></div>`+
-     `</div>`+
-     (()=>{const revSel=currentRevisions().find(r=>r.id===d.revision_id);const ct=revSel?.coverage_targets;if(!ct||!Object.keys(ct).length)return '';const lbl={MC:'TN',YN:'Đ/S',SHORT:'TLN',ES:'TL'};return `<p class="small" style="margin:8px 0 0;color:#0267b1">✓ Áp dụng tỉ lệ theo dạng của đề cương: <strong>${esc(Object.entries(ct).map(([t,v])=>`${lbl[t]||t} ${v}%`).join(', '))}</strong></p>`;})()+
-     `<p id="exam-sim-note" class="small" style="margin:8px 0 0;color:#b45309"${simVal>=90?' hidden':''}>💡 Lưu ý: Quy chuẩn kiểm định chính thức khuyến nghị ≥ 90%. Mức dưới 90% vẫn tạo đề bình thường ở chế độ linh hoạt.</p>`+
-    `</div>`+
+    simBoxHtml+
     `<details class="sim-details-toggle" style="grid-column:1/-1;margin-top:2px"><summary>⚙️ Tùy chọn nâng cao (Mã xáo trộn)</summary>`+
      `<div class="form-grid" style="margin-top:10px">`+
       `<div class="field"><label for="exam-seed">Mã xáo trộn</label><input id="exam-seed" value="${esc(d.seed)}" required></div>`+
@@ -6376,7 +6380,7 @@ function renderExams(){
  if($('#exam-grade'))$('#exam-grade').onchange=()=>{readExamInputs();const nextG=Number($('#exam-grade').value);d.grade=nextG;d.revision_id='';d.matrix_id='';d.template_id='';d.flexible_mode=false;d.flexible_mode_user_set=false;d.set_rev='auto';d.set_counts={};d.title='';chooseExamTemplate();setActiveGrade(nextG);};
  if($('#exam-period'))$('#exam-period').onchange=()=>{readExamInputs();d.exam_type=$('#exam-period').value;if(d.exam_type==='TX'&&Number(d.duration)===45)d.duration=15;else if(d.exam_type!=='TX'&&Number(d.duration)===15)d.duration=45;d.flexible_mode=false;d.flexible_mode_user_set=false;d.set_counts={};d.title='';chooseExamTemplate();if(d.exam_type!=='TX'){const coreAvail=instructionalLessons(d.grade,undefined,{includeElective:false});const fallbackCode=coreAvail[0]?.lesson_code||'';d.blueprint=(d.blueprint||[]).map(row=>{const matched=lessons(d.grade).find(l=>l.lesson_code===row.lesson_code);return matched&&normalizePpctSection(matched)==='elective_topic'?{...row,lesson_code:fallbackCode}:row;});}renderExams();};
  if($('#exam-template'))$('#exam-template').onchange=()=>{readExamInputs();const v=$('#exam-template').value;d.matrix_id=v.startsWith('mx:')?v.slice(3):'';d.template_id=d.matrix_id?'':v;d.flexible_mode=false;d.flexible_mode_user_set=false;if(!d.template_id&&!d.matrix_id&&!d.blueprint.length){const avail=instructionalLessons(d.grade,undefined,{includeElective:d.exam_type==='TX'});d.blueprint=[{lesson_code:avail[0]?.lesson_code||'',type:'MC',level:'Biết',count:10,points_per_question:1}];}renderExams();};
- if($('#exam-revision'))$('#exam-revision').onchange=()=>{readExamInputs();d.revision_id=$('#exam-revision').value;const rev=store.revisions.find(r=>r.id===d.revision_id);if(rev&&rev.similarity_target_percent!=null){d.similarity_percent=Math.max(0,Math.min(100,Number(rev.similarity_target_percent)));renderExams();return;}updateGenerationState();};
+ if($('#exam-revision'))$('#exam-revision').onchange=()=>{readExamInputs();d.revision_id=$('#exam-revision').value;const rev=store.revisions.find(r=>r.id===d.revision_id);if(rev&&rev.similarity_target_percent!=null){d.similarity_percent=Math.max(0,Math.min(100,Number(rev.similarity_target_percent)));}renderExams();};
  if($('#prefer-verified-lms'))$('#prefer-verified-lms').onchange=e=>{d.prefer_verified=e.target.checked;saveBrowserExamDraft();};
  if($('#exam-flexible-mode'))$('#exam-flexible-mode').onchange=e=>{d.flexible_mode=e.target.checked;d.flexible_mode_user_set=true;renderExams();};
  const simRange=$('#exam-sim-pct');const simNum=$('#exam-sim-pct-num');
@@ -6573,8 +6577,9 @@ async function generateExam(event){
  event.preventDefault();readExamInputs();
  const d=store.examDraft,p=generationProblems();
  if(p.length){notify(p.join('\n'),true);return;}
- const simPct=Math.max(0,Math.min(100,Math.round(Number(d.similarity_percent??90))));
- const payload={title:d.title.trim(),grade:Number(d.grade),exam_type:d.exam_type,duration:Number(d.duration),...examSourcePayload(),revision_id:d.revision_id||null,seed:d.seed,similarity_percent:simPct,similarity_mode:d.similarity_mode||'exact',scope_week:currentScopeWeek(),prefer_verified:Boolean(d.prefer_verified),flexible:Boolean(d.flexible_mode||simPct<90)};
+ const hasRev=Boolean(d.revision_id);
+ const simPct=hasRev?Math.max(0,Math.min(100,Math.round(Number(d.similarity_percent??90)))):90;
+ const payload={title:d.title.trim(),grade:Number(d.grade),exam_type:d.exam_type,duration:Number(d.duration),...examSourcePayload(),revision_id:d.revision_id||null,seed:d.seed,similarity_percent:simPct,similarity_mode:hasRev?(d.similarity_mode||'exact'):'min',scope_week:currentScopeWeek(),prefer_verified:Boolean(d.prefer_verified),flexible:Boolean(d.flexible_mode||(hasRev&&simPct<90))};
  if(!payload.title){notify('Nhập tên đề kiểm tra trước khi tạo.',true);return;}
  const genBtn=$('#generate-exam'),origTxt=genBtn?.textContent;
  if(genBtn){genBtn.disabled=true;genBtn.textContent='⏳ Đang tạo đề…';}

@@ -142,7 +142,7 @@ console.log('PASS frontend: giải thích 4 phương án, đáp án trả lời 
   assert.equal(core.screenGuide('khong-co').title,'Hồ sơ kiểm tra');
   assert.ok(!core.screenGuide('bank',{testMode:true}).tips.some(x=>/Chế độ Test/.test(x)), 'Chế độ Test đã được gỡ');
   assert.ok(!core.screenGuide('bank').tips.some(x=>/Chế độ Test/.test(x)));
-  assert.ok(core.screenGuide('ppct').steps.some(x=>/Word hoặc JSON/.test(x)));
+  assert.ok(core.screenGuide('ppct').steps.some(step=>['Excel','Word','JSON','Markdown'].every(format=>step.includes(format))));
   console.log('PASS frontend: hướng dẫn theo màn hình');
 }
 

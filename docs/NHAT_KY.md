@@ -1,3 +1,15 @@
+## 30/11/2026 — Cầu nối ExamMatrix và AHS-LMS, Giai đoạn 2
+
+- Bản Pages thêm **Kết nối AHS-LMS** trong Đề đã lưu. Gói đề bảo toàn mã câu, nội dung, thứ tự hoán vị, điểm và quy tắc chấm của từng mã đã khóa.
+- Kết quả nhập lại được kiểm tra với bản chụp khóa. ExamMatrix chỉ lưu mã học sinh và điểm theo thứ tự câu của mã đề. Khi nhập lại cùng ca, ứng dụng cập nhật các mã học sinh có mặt trong tệp và giữ các kết quả khác đã lưu.
+- Xem [hướng dẫn vận hành cầu nối](CAU_NOI_AHS_LMS.md).
+
+## 30/11/2026 — Giai đoạn 1 nâng cấp ExamMatrix Studio
+
+- **Tổng quan và hướng dẫn:** bổ sung bảng Sức khỏe ngân hàng theo kỳ, ma trận và khối, với đường dẫn Duyệt câu hoặc Soạn câu. Hộp Hướng dẫn có ảnh minh họa và cẩm nang PDF.
+- **Tài khoản và sao lưu:** thiết lập cấp học, môn, khối và PPCT mẫu cho tài khoản trống. Sau đăng nhập, nút Tải bản sao lưu xuất cả JSON phục hồi và Excel câu hỏi trong một gói ZIP.
+- **Kiểm thử:** chạy Node, mô phỏng 9 môn, Python, Django và Chrome với dữ liệu tự soạn. Xem [biên bản Giai đoạn 1](../acceptance/2026-11-30-giai-doan-1/BIEN_BAN.md). Chờ giáo viên xác nhận để chuyển sang Giai đoạn 2.
+
 ## 27/11/2026 — Lưu và hiển thị ngày giờ tạo trên toàn bộ đối tượng và màn hình web
 
 - **Định dạng & trích xuất đồng nhất (`core.js`, `styles.css`):** bổ sung `BankCore.formatDateTime` (hiển thị `HH:mm dd/MM/yyyy` theo giờ Việt Nam) và `BankCore.createdAtOf` (ưu tiên `created_at`, tự dự phòng `audit[0].at` hoặc `updated_at` cho hồ sơ cũ).

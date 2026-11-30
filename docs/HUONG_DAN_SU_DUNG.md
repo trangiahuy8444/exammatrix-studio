@@ -5,6 +5,16 @@
 
 ---
 
+## Hướng dẫn trên bản Pages
+
+Mở **Tiện ích → Hướng dẫn & SOP → Màn hình đang mở** để xem các bước và ảnh minh họa của màn hình hiện tại. Có thể tải [Cẩm nang PDF ExamMatrix Studio](../public/assets/huong-dan/huong-dan-exammatrix.pdf) để mở ngoại tuyến.
+
+Khi đã đăng nhập và tải xong dữ liệu, bấm **Tải bản sao lưu** ở thanh đầu trang. Gói ZIP chứa `Sao_luu_ExamMatrix.json` để khôi phục và `Ngan_hang_cau_hoi.xlsx` để tra cứu. Để khôi phục, giải nén gói và chọn tệp JSON trong **Tiện ích → Sao lưu & Khôi phục**.
+
+## Gửi đề đã khóa sang AHS-LMS
+
+Mở **Tạo đề kiểm tra → Đề đã lưu → Kết nối AHS-LMS** để tải gói đề hoặc nhập lại kết quả từng câu. Xem [quy trình mở ca và nhận kết quả](CAU_NOI_AHS_LMS.md).
+
 ## PHẦN 1. QUY TRÌNH RA ĐỀ KHẢO THÍ 6 BƯỚC KHÉP KÍN (WIZARD 6 BƯỚC)
 
 Hệ thống ExamMatrix Studio vận hành theo chu trình chuẩn hóa khép kín 6 bước (Milestone C1 & C2):

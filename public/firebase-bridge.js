@@ -317,7 +317,7 @@
 
   function buildDefaultLessons(subject, allowedGrades = [8, 9, 10]) {
     const curricula = window.SUBJECT_CURRICULA || {};
-    const subjData = curricula[subject] || curricula['Tin học'] || {};
+    const subjData = curricula[subject] || {};
     const lessons = [];
     allowedGrades.forEach(grade => {
       (subjData[grade] || subjData[String(grade)] || []).forEach(l => {
@@ -449,6 +449,7 @@
     auth: null,
     provider: null,
     isReady: false,
+    workspaceReady: false,
     currentData: currentWorkspaceData
   };
   initLocalWorkspace();
@@ -467,7 +468,8 @@
       const subj = (window.store && window.store.selectedSubject) || 'Tin học';
 
       if (window.BankStaticAPI?.canHandle(path)) {
-        const op = await window.BankStaticAPI.handle(path, body, currentWorkspaceData, {subject:subj, actor:'Giáo viên trên trình duyệt',engine:window.BankStaticEngine,workflow:window.BankStaticWorkflow,comparison:window.BankExamComparison});
+        const canViewAnswers = uid !== 'offline' && window.FirebaseState.workspaceReady === true && window.store?.canViewAnswers !== false;
+        const op = await window.BankStaticAPI.handle(path, body, currentWorkspaceData, {subject:subj, actor:'Giáo viên trên trình duyệt',engine:window.BankStaticEngine,workflow:window.BankStaticWorkflow,comparison:window.BankExamComparison,canViewAnswers});
         if (op.changed) {
           await syncToFirestore(uid, op.data, { path, allowShrink: Boolean(window.CloudStorageV2?.isShrinkAllowedAction?.(path, body)) });
           if ((window.FirebaseState.user?.uid || 'offline') !== uid)
@@ -518,6 +520,39 @@
         }
         if (window.store) window.store.profile = JSON.parse(JSON.stringify(merged));
         return { profile: JSON.parse(JSON.stringify(merged)) };
+      }
+
+      if (path === '/api/profile/onboarding') {
+        const state = window.FirebaseState;
+        if (!state.user || state.user.isAnonymous || !state.workspaceReady) {
+          throw new Error('Đăng nhập và đợi tải không gian giảng dạy trước khi thiết lập.');
+        }
+        const onboarding = window.BankOnboarding;
+        if (!onboarding.needsSetup(currentWorkspaceData)) {
+          throw new Error('Không gian này đã có dữ liệu hoặc đã thiết lập.');
+        }
+        const selected = onboarding.normalizeSelection(body || {});
+        const next = JSON.parse(JSON.stringify(currentWorkspaceData));
+        const now = new Date().toISOString();
+        const lessons = buildDefaultLessons(selected.active_subject, selected.active_grades);
+        next.bank.ppct.lessons = cleanPpctLessons(lessons).map(lesson => {
+          const { lesson: withIds } = window.BankCore.syncOutcomeIds(lesson, null);
+          return { ...withIds, created_at: now, updated_at: now };
+        });
+        next.profile = window.CloudStorageV2.normalizeProfile({
+          ...next.profile, ...selected, onboarding_completed: true, updated_at: now
+        });
+        await syncToFirestore(uid, next, { path, allowShrink: false });
+        if (state.user?.uid !== uid) throw new Error('Tài khoản đã thay đổi trong khi thiết lập.');
+        currentWorkspaceData = next;
+        state.currentData = next;
+        if (window.store?.bank) window.store.bank.ppct = JSON.parse(JSON.stringify(next.bank.ppct));
+        const loadedGrades = selected.active_grades.filter(grade => lessons.some(lesson => lesson.grade === grade));
+        return {
+          profile: next.profile,
+          loaded_grades: loadedGrades,
+          missing_grades: selected.active_grades.filter(grade => !loadedGrades.includes(grade))
+        };
       }
 
       // Tuyến Phân phối chương trình (PPCT)
@@ -1267,8 +1302,9 @@
         ...(nextData.profile && typeof nextData.profile === 'object' ? { profile: nextData.profile } : (currentWorkspaceData.profile ? { profile: currentWorkspaceData.profile } : {}))
       }));
       // Chặn khôi phục tệp rỗng đè lên dữ liệu đang có: Firestore không có thùng rác, xóa là mất (mô phỏng 9 môn, 24/11/2026).
-      if (calculateDataScore(normalized) === 0 && calculateDataScore(currentWorkspaceData) > 0) {
-        throw new Error('Tệp sao lưu không có câu hỏi, PPCT, ma trận, đề cương hay đề nào. Để tránh mất dữ liệu, ứng dụng không khôi phục tệp rỗng đè lên dữ liệu đang có.');
+      const hasRecords = data => calculateDataScore(data) > 0 || data.assessment_plans?.length > 0 || data.kttx?.length > 0;
+      if (!hasRecords(normalized) && hasRecords(currentWorkspaceData)) {
+        throw new Error('Ứng dụng không khôi phục tệp rỗng đè lên dữ liệu đang có. Hãy chọn tệp sao lưu có hồ sơ hoặc câu hỏi.');
       }
       try {
         currentMutationSnapshot = before;
@@ -1480,15 +1516,27 @@
     updateDriveSyncButton();
   }
 
+  function setWorkspaceReady(ready) {
+    if (window.FirebaseState.workspaceReady === ready) return;
+    window.FirebaseState.workspaceReady = ready;
+    const setupBtn = document.getElementById('fb-onboarding-btn');
+    if (setupBtn) setupBtn.disabled = !ready;
+    if (typeof window.CustomEvent === 'function') {
+      window.dispatchEvent(new window.CustomEvent('exammatrix:workspace-ready', { detail: { ready } }));
+    }
+  }
+
   async function loadFromCloudV2(user, opts = {}) {
     const v2 = window.CloudStorageV2;
     const db = opts.db || window.FirebaseState?.db;
     const helpers = opts.helpers || window.FirebaseState?._firestoreHelpers;
+    if (window.FirebaseState.user?.uid === user?.uid) setWorkspaceReady(false);
     if (!v2 || !user || user.isAnonymous || !db || !helpers) return null;
 
     const status = document.getElementById('static-sync-status');
     const driveCfg = getGoogleDriveSettings();
     const installV2 = (data, slices, revs) => {
+      if (window.FirebaseState.user?.uid !== user.uid) return false;
       const clean = JSON.parse(JSON.stringify({
         bank: {
           questions: Array.isArray(data?.bank?.questions) ? data.bank.questions : [],
@@ -1511,6 +1559,8 @@
       lastKnownRevsV2 = revs || null;
       hideCloudConflictNotice();
       applyWorkspaceToStore();
+      setWorkspaceReady(true);
+      return true;
     };
 
     setCloudSyncPill('syncing', '⏳ Đang tải dữ liệu…');
@@ -1519,7 +1569,7 @@
       if (window.FirebaseState.user?.uid !== user.uid) return null;
 
       if (fsV2.exists && fsV2.hasContent) {
-        installV2(fsV2.data, fsV2.slices, fsV2.revs);
+        if (!installV2(fsV2.data, fsV2.slices, fsV2.revs)) return null;
         const driveTok = opts.driveAccessToken || loadRuntimeDriveToken(user.uid)?.accessToken || '';
         if (driveTok && window.GoogleDriveStorage) {
           setCloudSyncPill('synced', '☁ Đã lưu · Drive ✓');
@@ -1596,7 +1646,7 @@
           folderName: driveCfg.folderName,
           ownerEmail: user.email || ''
         });
-        installV2(migrated.data, migrated.slices, migrated.knownRevs);
+        if (!installV2(migrated.data, migrated.slices, migrated.knownRevs)) return null;
         setCloudSyncPill('synced', driveTok ? '☁ Đã lưu · Drive ✓' : '☁ Đã lưu trực tuyến');
         if (status) { status.hidden = true; status.textContent = ''; }
         showToast('Đã tự động sắp xếp dữ liệu theo từng Khối trên hệ thống trực tuyến!');
@@ -1619,7 +1669,7 @@
         const written = await v2.firestoreWriteFullV2(user.uid, db, helpers, initialData, { ownerEmail: user.email || '' });
         initialRevs = written && written.knownRevs ? written.knownRevs : null;
       }
-      installV2(initialData, v2.splitWorkspaceIntoSlices(initialData), initialRevs);
+      if (!installV2(initialData, v2.splitWorkspaceIntoSlices(initialData), initialRevs)) return null;
       setCloudSyncPill('synced', driveTok ? '☁ Đã lưu · Drive ✓' : '☁ Đã lưu trực tuyến');
       if (status) {
         status.hidden = false;
@@ -1628,6 +1678,7 @@
       updateDriveSyncButton();
       return { source: 'empty-v2', data: initialData };
     } catch (err) {
+      if (window.FirebaseState.user?.uid !== user.uid) return null;
       setCloudSyncPill('error', '⚠️ Lỗi tải dữ liệu');
       if (status) {
         status.hidden = false;
@@ -2092,6 +2143,7 @@
           <div class="topbar-dropdown-panel topbar-account-panel" role="menu">
             <div id="fb-account-meta" class="topbar-account-meta"></div>
             <button id="gdrive-sync-btn" class="topbar-menu-item" type="button" role="menuitem" hidden title="Đồng bộ cây thư mục theo từng Khối lên Google Drive riêng">🔗 Kết nối Drive</button>
+            <button id="fb-onboarding-btn" class="topbar-menu-item" type="button" role="menuitem" disabled>Tạo đề kiểm tra đầu tiên</button>
             <hr class="topbar-menu-sep">
             <button id="fb-auth-btn" class="topbar-menu-item is-danger" type="button" role="menuitem">Đăng xuất</button>
           </div>
@@ -2099,6 +2151,11 @@
       `;
 
       const accountMenu = authBox.querySelector('#fb-account-menu');
+      const onboardingBtn = authBox.querySelector('#fb-onboarding-btn');
+      if (onboardingBtn) onboardingBtn.onclick = () => {
+        if (accountMenu) accountMenu.open = false;
+        window.BankOnboarding?.open();
+      };
       const signinBtn = authBox.querySelector('#fb-signin-btn');
       if (signinBtn) {
         signinBtn.onclick = () => showLoginModal(true);
@@ -2202,6 +2259,12 @@
             await signOut(auth).catch(() => {});
             user = null;
           }
+          const previousUid = window.FirebaseState.user?.uid;
+          if (previousUid !== user?.uid) {
+            setWorkspaceReady(false);
+            window.BankOnboarding?.reset();
+            if (previousUid && user) resetToOfflineWorkspace();
+          }
           if (user) {
             hadCloudUser = true;
             window.FirebaseState.provider = 'firebase-cloud-v2';
@@ -2209,7 +2272,14 @@
             updateUserUI(user);
             showOfflineBanner(false);
             const driveTok = loadRuntimeDriveToken(user.uid)?.accessToken || '';
-            await loadFromCloudV2(user, { db, helpers: v2AuthHelpers, driveAccessToken: driveTok });
+            const loaded = await loadFromCloudV2(user, { db, helpers: v2AuthHelpers, driveAccessToken: driveTok });
+            if (loaded && window.FirebaseState.user?.uid === user.uid) {
+              const profile = loaded.data.profile;
+              if (profile?.onboarding_completed && window.store?.selectedSubject !== profile.active_subject) {
+                window.setGlobalSubject?.(profile.active_subject);
+              }
+              window.BankOnboarding?.open(true);
+            }
           } else {
             window.FirebaseState.provider = 'firebase-cloud-v2';
             window.FirebaseState.user = null;

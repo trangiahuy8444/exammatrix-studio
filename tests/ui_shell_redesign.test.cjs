@@ -33,15 +33,15 @@ test('index.html preserves required shell, header, toast, and sidebar IDs', () =
   assert(!indexHtml.includes('class="page-crumb"'), 'Redundant breadcrumb should be removed from topbar');
   assert(indexHtml.includes('id="app-modal-dialog"'), 'Missing #app-modal-dialog in public/index.html');
   assert(indexHtml.includes('id="spec-bank-picker-dialog"'), 'Missing #spec-bank-picker-dialog in public/index.html');
-  assert(indexHtml.includes('./styles.css?v=20261127c'));
-  assert(indexHtml.includes('./core.js?v=20261127c'));
+  assert(indexHtml.includes('./styles.css?v=20261130'));
+  assert(indexHtml.includes('./core.js?v=20261130'));
   assert(indexHtml.includes('./competency-catalog-ui.js?v=20261127c'));
-  assert(indexHtml.includes('./static-api.js?v=20261127c'));
+  assert(indexHtml.includes('./static-api.js?v=20261130-lms'));
   assert(indexHtml.includes('./matrices.css?v=20261127b'));
   assert(indexHtml.includes('./assessment-plan-model.js?v=20261127c'));
   assert(indexHtml.includes('./matrices.js?v=20261127c'));
-  assert(indexHtml.includes('./firebase-bridge.js?v=20261127c'));
-  assert(indexHtml.includes('./app.js?v=20261127c'));
+  assert(indexHtml.includes('./firebase-bridge.js?v=20261130-lms'));
+  assert(indexHtml.includes('./app.js?v=20261130-lms'));
   assert(indexHtml.includes('./knowledge-ui.js?v=20261126c'));
 });
 

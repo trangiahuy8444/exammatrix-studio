@@ -6,7 +6,7 @@
  function fail(message,status=400,details){const e=new Error(message);e.status=status;if(details)e.details=details;throw e;}
  function find(list,key){if(typeof key!=='string'||!key)fail('Thiếu mã hồ sơ.');const r=list.find(x=>x.id===key);if(!r)fail('Không tìm thấy hồ sơ trong không gian hiện tại.',404);return r;}
  function put(list,value){const i=list.findIndex(x=>x.id===value.id);if(i<0)list.push(value);else list[i]=value;return value;}
- function draft(record,prefix){const r=clone(record);for(const k of ['approved_hash','approved_by','approved_at','locked_at','published_at','published_by','locked_by','usage','lifecycle','verification','exam_set','parent_exam_id'])delete r[k];r.id=id(prefix);r.status='drafting';r.created_at=now();return r;}
+ function draft(record,prefix){const r=clone(record);for(const k of ['approved_hash','approved_by','approved_at','locked_at','published_at','published_by','locked_by','usage','lifecycle','verification','exam_set','parent_exam_id','lms_results'])delete r[k];r.id=id(prefix);r.status='drafting';r.created_at=now();return r;}
  // Thông tin bộ đề giống bản Python (bank_service.generate_exam_set): id, title, revision_id, exam_ids, created_at, index, count.
  function stampExamSet(exams,{id,title,revision_id}){const exam_ids=exams.map(e=>e.id),created_at=new Date().toISOString();exams.forEach((e,i)=>{e.exam_set={id,title,revision_id,exam_ids,created_at,index:i+1,count:exams.length};});}
  function canHandle(path){return /^\/api\/(exams|revisions|questions|matrices|assessment-plans|knowledge)(\/|$)/.test(path)||['/api/bank/import','/api/bank/save','/api/bank/save-question','/api/bank/delete-question','/api/ppct/clear-grade','/api/ppct/restore-grade'].includes(path);}
@@ -373,6 +373,16 @@
     exam.verification=report;
    }
    return workflow.transitionExam(exam,action,{...options,questions:bank,revision:revisionFor(exam),matrix:exam.matrix_id?checkedMatrix(exam.matrix_id):null,ppct});
+  }
+  if(path==='/api/exams/ahs-export'||path==='/api/exams/ahs-results'){
+   const bridge=root.BankAhsBridge||(typeof require==='function'?require('./static-ahs-bridge.js'):null);
+   if(!bridge)fail('Chưa nạp cầu nối AHS-LMS. Hãy tải lại trang.',503);
+   if(env.canViewAnswers!==true)fail('Cần tài khoản giáo viên có quyền quản lý đề và đáp án.',403);
+   const exam=own(find(data.exams,p.id)),options={subject,workflow};
+   if(path.endsWith('/ahs-export'))return result({transfer:await bridge.createExamTransfer(exam,data.exams,options)});
+   const imported=await bridge.importResults(exam,data.exams,p.resultFile,options);
+   data.exams=imported.exams;
+   return result({exams:data.exams,studentCount:imported.studentCount,sessionId:imported.sessionId,changed:imported.changed},imported.changed);
   }
   if(path==='/api/exams/compare'){
    if(!Array.isArray(p.ids)||p.ids.length<2||p.ids.length>6||new Set(p.ids).size!==p.ids.length)fail('Chọn từ 2 đến 6 đề khác nhau.');

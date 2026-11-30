@@ -1846,3 +1846,25 @@ button.danger-solid:hover {
   color: var(--muted);
   white-space: nowrap;
 }
+
+.bank-health-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.bank-health-head h2 { margin: 0; }
+.bank-health-head label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.bank-health-head select { width: auto; max-width: min(34ch, 78vw); }
+.bank-health-table { width: 100%; }
+.bank-health-table th:first-child { min-width: 21ch; }
+.bank-health-table th small { display: block; font-weight: normal; }
+.bank-health-table td:nth-child(n+4):nth-child(-n+7) { text-align: right; font-variant-numeric: tabular-nums; }
+.bank-health-table td:nth-child(7) strong { color: #963e15; }
+.bank-health-short { background: #fff9f0; }
+.guide-illustration { margin: 16px 0; }
+.guide-illustration img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+.guide-illustration figcaption { margin-top: 6px; color: var(--muted); }
+#help-dialog .help-tabs { flex-wrap: wrap; }
+#help-dialog > .dialog-heading { gap: 10px; flex-wrap: wrap; }

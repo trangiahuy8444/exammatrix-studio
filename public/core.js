@@ -706,14 +706,19 @@ function syncEditedQuestionsFromSheet(sheet,record){
     return (questions||[]).filter(q=>{
       const s=reviewStatusOf(q);
       if(s==='archived')return false;
-      if(status!=='all'&&s!==status)return false;
+      if(status==='unapproved'&&s==='approved')return false;
+      if(!['all','unapproved'].includes(status)&&s!==status)return false;
       if(f.grade&&String(q.grade)!==String(f.grade))return false;
       if(f.lesson&&q.lesson_code!==f.lesson)return false;
       if(f.level&&q.level!==f.level)return false;
       if(f.type&&q.type!==f.type)return false;
       if(f.section){const qSec=q.ppct_section||(/^(?:CD|CĐ)\d/i.test(q.lesson_code||'')?'elective_topic':'core');if(qSec!==f.section)return false;}
       if(f.origin&&(q.origin||'teacher')!==f.origin)return false;
-      if(f.outcome&&q.learning_outcome!==f.outcome)return false;
+      if(f.outcome_id){
+        const normalized=value=>String(value||'').normalize('NFC').trim().toLowerCase().replace(/\s+/g,' ');
+        if(q.learning_outcome_id ? q.learning_outcome_id!==f.outcome_id :
+          !f.outcome||normalized(q.learning_outcome)!==normalized(f.outcome))return false;
+      }else if(f.outcome&&q.learning_outcome!==f.outcome)return false;
       return true;
     }).sort((a,b)=>(a.grade-b.grade)||String(a.lesson_code).localeCompare(String(b.lesson_code),'vi',{numeric:true})||
       ((LEVEL_ORDER[a.level]??9)-(LEVEL_ORDER[b.level]??9))||String(a.id).localeCompare(String(b.id)));
@@ -747,31 +752,37 @@ function syncEditedQuestionsFromSheet(sheet,record){
       steps:['Mỗi dòng là một kỳ (Giữa, Cuối học kì I, II). Sáu cột: Ma trận, Đặc tả, Đề cương, Đề và mã đề, Duyệt và khóa, Phát hành.',
         'Dấu tích đỏ là đã xong; vòng tím nửa đậm là đang làm; vòng đỏ có dấu chấm than là cần sửa; vòng nét đứt là chưa làm.',
         'Bấm nút ở cột "Việc tiếp theo" để mở đúng bước của kỳ đó; thanh 6 bước ở đầu các màn hình Ma trận, Đề cương, Đề cho biết đang ở bước nào.',
-        '"Cần xử lí trước khi duyệt" liệt kê lỗi kiểm định của các đề chưa khóa; bấm "Mở đề" để sửa.'],
+        'Mở "Sức khỏe ngân hàng", chọn ma trận rồi xem số câu cần, đã duyệt, chưa duyệt và còn thiếu. Bấm "Duyệt" hoặc "Soạn câu" ở dòng cần bổ sung.',
+        '"Cần xử lí trước khi duyệt" liệt kê lỗi kiểm định của các đề chưa khóa. Bấm "Mở đề" để sửa.'],
       tips:['Đề chính thức chỉ dùng câu ở trạng thái "Đã duyệt".','Chọn khối ở thanh bên trái; chọn "Tất cả khối" để xem hồ sơ mọi khối.']},
     bank:{title:'Ngân hàng câu hỏi',purpose:'Tìm, soạn, sửa và nhập câu hỏi (MC, Đúng/Sai, Trả lời ngắn, Tự luận) theo bài học và YCCĐ trong PPCT.',
       steps:['Lọc theo khối, bài học, dạng câu, mức độ, trạng thái hoặc gõ vào ô tìm kiếm (mã câu, nội dung, phương án, YCCĐ).',
         'Bấm "+ Thêm câu hỏi": chọn khối, bài, YCCĐ, mức độ, dạng câu rồi nhập nội dung và đáp án. MC cần đủ 4 phương án kèm giải thích; Đúng/Sai cần đủ 4 ý a–d; Trả lời ngắn cần đáp án; Tự luận cần 4 tiêu chí chấm, tổng 1 điểm.',
         'Bấm "Sửa" trên một câu để chỉnh. Sửa nội dung, đáp án, YCCĐ hoặc mức độ của câu đã duyệt sẽ đưa câu về "Cần sửa lại" và phải duyệt lại.',
         'Tích chọn nhiều câu rồi dùng "Thao tác hàng loạt": "Gửi duyệt", "📤 Xuất Word LMS", "Tạo đề cương từ lựa chọn" hoặc "Xóa câu đã chọn".',
-        '"Nhập JSON" để nạp nhiều câu theo lược đồ chuẩn; "Xuất JSON" để sao lưu hoặc chia sẻ.'],
+        '"Nhập câu hỏi (Excel / JSON / Markdown)" để nạp câu mẫu hoặc câu tự biên soạn. "Xuất JSON" tải danh sách câu hỏi.'],
       tips:['Câu mới và câu do AI tạo luôn ở trạng thái nháp, không tự lên "Đã duyệt".',
         'Ứng dụng cảnh báo khi câu trùng nguyên văn với câu đã có.']},
     review:{title:'Duyệt câu hỏi',purpose:'Kiểm định từng câu theo phiếu 7 mục trước khi câu được dùng trong đề chính thức.',
-      steps:['Chọn bộ lọc (trạng thái, khối, bài, dạng, mức độ, nguồn) để lập hàng đợi duyệt.',
-        'Đọc toàn văn câu, đáp án, giải thích hoặc hướng dẫn chấm, YCCĐ ở khung bên phải.',
+      steps:['Chọn bộ lọc trạng thái, khối, bài, dạng và mức độ. Với câu mới soạn, chọn "Bản nháp", mở câu rồi bấm "Gửi duyệt".',
+        'Chuyển bộ lọc sang "Chờ duyệt". Đọc toàn văn câu, đáp án, giải thích hoặc hướng dẫn chấm và YCCĐ.',
         'Tích đủ 7 mục của phiếu kiểm định rồi bấm "Duyệt (A)".',
         'Nếu chưa đạt: nhập lý do (bắt buộc) rồi bấm "Trả lại (R)". Câu đã duyệt mà phát hiện sai: nhập lý do rồi "Thu hồi duyệt, trả lại (R)".',
         'Dùng "Sau (J) ›" và "‹ Trước (K)" để chuyển câu; "Sửa (E)" để mở trình sửa câu.'],
       tips:['Phím tắt: A duyệt, R trả lại, J câu sau, K câu trước, E sửa.',
-        'Không có nút "duyệt tất cả": mỗi câu phải được mở và xác nhận phiếu riêng. Lịch sử duyệt ghi người duyệt, thời điểm và lý do.']},
+        'Dùng phiếu kiểm định để duyệt nội dung từng câu. Thao tác duyệt nhanh áp dụng cho danh sách đang lọc và tự kiểm tra điều kiện kỹ thuật.']},
     ppct:{title:'Phân phối chương trình',purpose:'Quản lí danh mục bài học và YCCĐ của từng khối — nguồn chuẩn cho câu hỏi, đề cương và ma trận.',
       steps:['Chọn khối lớp để xem danh sách bài, số tiết, tuần và YCCĐ.',
-        'Nhập PPCT từ tệp: trong thẻ "Nhập PPCT từ Word hoặc JSON", chọn tệp KHDH Phụ lục 1 (.docx) hoặc tệp JSON, bấm "Đọc và đối chiếu". Xem bảng so sánh (bài mới / có thay đổi / giữ nguyên / xung đột), rồi bấm "Xác nhận nhập".',
+        'Để nhập PPCT, chọn tệp Excel/CSV, Word, JSON hoặc Markdown rồi bấm "Đọc và đối chiếu". Đọc bảng đối chiếu bài mới, bài thay đổi và xung đột trước khi xác nhận nhập.',
         'Bấm "+ Thêm bài học PPCT" để thêm bài thủ công, hoặc "Sửa" trên một bài để chỉnh tên, chủ đề, YCCĐ.',
         '"Hồ sơ nguồn" cho biết PPCT được nhập từ tệp nào (kèm mã SHA-256).'],
       tips:['YCCĐ đang được câu hỏi sử dụng, hoặc bài đã gắn vào ma trận, không thể xóa/sửa tùy ý (ứng dụng báo xung đột).',
         'Nhập PPCT không xóa bài cũ; bài có xung đột được bỏ qua và liệt kê để giáo viên xử lí.']},
+    'assessment-plans':{title:'Kế hoạch kiểm tra, đánh giá định kỳ',purpose:'Ghi thời lượng, thời điểm và phạm vi bài học cho các đợt đánh giá định kỳ của môn và khối đang dạy.',
+      steps:['Chọn môn và khối. Xem các đợt đã lưu cùng phạm vi bài học của từng đợt.',
+        'Bấm "+ Thêm đợt kiểm tra" hoặc "Nạp KHKTĐG từ tệp". Kiểm tra thời lượng, thời điểm và bài học trước khi lưu.',
+        'Bấm "Lập ma trận" trên dòng đợt kiểm tra để mở ma trận với thông tin và phạm vi của đợt đó.'],
+      tips:['Chuẩn bị PPCT trước để chọn được đúng bài học khi khai báo phạm vi.']},
     revisions:{title:'Đề cương ôn tập',purpose:'Chọn bộ câu hỏi công bố cho học sinh ôn tập. Đề kiểm tra phải lấy từ hoặc bám sát đề cương (≥ 90% số câu).',
       steps:['Chọn khối, lọc câu ở ngân hàng rồi bấm "Thêm câu đang lọc của khối…" hoặc thêm từng câu.',
         'Bấm "Xem toàn bộ đang chọn" để rà lại danh sách.',
@@ -784,13 +795,12 @@ function syncEditedQuestionsFromSheet(sheet,record){
       tips:['Mục "Giới hạn kiến thức ôn tập" khi xuất có đúng 3 cột: STT, Tên chủ đề, Tên bài.',
         'Muốn tạo luôn đề cương và các đề một lần: dùng "Tạo đề tự động theo ma trận" ở màn hình Tạo đề kiểm tra.']},
     matrices:{title:'Ma trận & đặc tả',purpose:'Lập, nhập, đối chiếu và khóa ma trận – bảng đặc tả; tạo đề theo ma trận.',
-      steps:['"Nhập ma trận" → "Chọn Word hoặc gói JSON" để nhận ma trận của tổ (Khối 8, 10); hoặc "+ Tạo ma trận khối…" để tự thiết kế (Khối 9).',
-        'Đi lần lượt 5 bước: 1. Thông tin hồ sơ → 2. Bài học & YCCĐ → 3. Phân bố câu hỏi và ý → 4. Đối chiếu & xác nhận → 5. Word & phiên bản dùng chung.',
-        'Ở bước 3, chọn dạng câu được phép và cách chấm Đúng/Sai; ứng dụng cảnh báo tỉ lệ theo CV 7991 (chỉ cảnh báo).',
-        'Bấm "Báo cáo thiếu câu theo ô" để biết ô nào chưa đủ câu đã duyệt; "Mở duyệt ô này" để sang màn hình duyệt đã lọc sẵn.',
-        '"Xác nhận bản đã thống nhất để khóa" rồi "Khóa phiên bản này". Muốn sửa bản đã khóa: "Tạo phiên bản mới".',
-        '"Tạo và lưu đề riêng" để sinh đề trực tiếp từ ma trận.',
-        'Ma trận 2D: nhập số câu theo bài × mức độ rồi bấm "🚀 Tạo đề thi ngay từ Ma trận 2D". Mỗi ô nhận mọi YCCĐ của bài; YCCĐ và năng lực cụ thể lấy từ đề khi "Trích xuất sang Bảng 2 Đặc tả".'],
+      steps:['Chọn khối rồi bấm "+ Tạo ma trận mới" để tự lập, hoặc bấm "Nhập ma trận" để mở tệp Word hay gói JSON.',
+        'Điền tên hồ sơ, kỳ kiểm tra và thời lượng. Chọn bài học từ PPCT theo phạm vi kiểm tra.',
+        'Trong Bảng 1 Ma trận 2D, nhập số câu theo bài, mức độ và dạng, rồi kiểm tra tổng điểm. Nếu dùng câu Đúng/Sai, xem lại cách tính điểm theo từng ý.',
+        'Để xem ô nào chưa đủ câu đã duyệt, mở "Lịch sử thao tác & Lưu trữ hồ sơ" rồi bấm "Báo cáo thiếu câu theo ô".',
+        'Bấm "Chỉ lưu bản nháp" khi còn cần chỉnh. Khi đã đối chiếu đầy đủ, xác nhận và bấm "Lưu & Chốt phiên bản này".',
+        'Mở "Dùng tạo đề kiểm tra ngay" sau khi chốt hoặc dùng nút "Tạo đề thi ngay từ Ma trận 2D này" ngay tại Bảng 1. Từ đề đã tạo, dùng "Trích xuất sang Bảng 2 Đặc tả" để lấy YCCĐ cụ thể.'],
       tips:['Ma trận cũ muốn chuyển sang cách 2D: ở từng yêu cầu, chọn "Mọi YCCĐ của bài" trong ô YCCĐ nguồn.','Giữ nguyên YCCĐ, số câu, số điểm của ma trận gốc (Khối 8, 10 nhận ma trận của tổ).','Đánh số câu dạng (1, 2, 3) hoặc (1a, 1b), không dùng (C1 - C4).']},
     exams:{title:'Tạo đề kiểm tra',purpose:'Sinh đề từ ngân hàng theo ma trận và đề cương, kiểm định, duyệt – khóa, phát hành và xuất hồ sơ.',
       steps:['Điền tên đề, khối, kì kiểm tra, thời gian; chọn ma trận (ma trận đã khóa ở "Ma trận & đặc tả" hiện bảng từng ô kèm YCCĐ) và đề cương nếu đã có.',
@@ -801,7 +811,7 @@ function syncEditedQuestionsFromSheet(sheet,record){
         'Vòng đời: "Gửi duyệt đề" → "Duyệt & khóa" → "Phát hành". Đề đã khóa không sửa được; muốn sửa tạo bản chỉnh sửa mới và duyệt lại.',
         'Mở đề → "🔀 Trộn mã đề": chọn số mã (2–6), tên mã, cách xáo (câu trong từng phần, phương án A–D, ý a–d câu Đúng/Sai, giữ thứ tự tự luận). Ứng dụng hiện bảng đáp án tổng hợp kèm số câu gốc; mỗi mã là bản nháp cần duyệt riêng.',
         'Mở đề → "📋 Trích xuất sang Bảng 2 Đặc tả": tạo bản "Ma trận & Đặc tả theo đề" với YCCĐ và năng lực thật của từng câu, số câu ghi cuối mỗi YCCĐ.',
-        'Xuất: "Tải trọn bộ Hồ sơ Word" / "PDF" (PDF chuyển từ chính tệp Word), "Tải tệp LMS", hoặc mã nguồn XeLaTeX.'],
+        'Từ đề đã lưu, chọn tải hồ sơ Word hoặc tệp LMS theo quyền tài khoản. Mở tệp tải xuống để kiểm tra bố cục và nội dung trước khi sử dụng.'],
       tips:['Đáp án và hướng dẫn chấm chỉ tải được với tài khoản có quyền xem đáp án; mỗi lần tải đều được ghi nhật ký.',
         'Câu đã dùng trong đề phát hành gần đây được cảnh báo (không chặn).']},
     kttx:{title:'Kiểm tra thường xuyên',purpose:'Lập kế hoạch các hoạt động KTTX và theo dõi số đầu điểm ĐĐGtx cần có theo TT 22/2021, Điều 6.',
@@ -818,6 +828,18 @@ function syncEditedQuestionsFromSheet(sheet,record){
         'Chọn một đề đã lưu rồi bấm "Kiểm tra theo kho luật": mỗi vi phạm có nút "Vì sao?" nêu luật, chuỗi suy luận và căn cứ văn bản.'],
       tips:['Màn hình chỉ đọc, không thay đổi dữ liệu.',
         'Kho luật chạy song song với kiểm định hiện có; quyết định duyệt đề vẫn theo kiểm định hiện có.']},
+  };
+  const GUIDE_ILLUSTRATIONS={
+    overview:'Trang Tổng quan hiển thị kỳ kiểm tra và các bước trong hồ sơ.',
+    bank:'Ngân hàng câu hỏi với nút Thêm câu hỏi và bộ lọc.',
+    review:'Câu hỏi chờ duyệt với đáp án và phiếu kiểm định.',
+    ppct:'Màn hình PPCT với nút Thêm bài học PPCT và tùy chọn nhập tệp.',
+    'assessment-plans':'Kế hoạch đánh giá định kỳ với phạm vi bài học và nút Lập ma trận.',
+    revisions:'Danh sách phiên bản đề cương đã lưu của khối đang mở.',
+    matrices:'Trình biên tập ma trận với thông tin kỳ kiểm tra và bảng phân bố 2D.',
+    exams:'Trình tạo đề kiểm tra với thông tin đề, lựa chọn ma trận và đề cương.',
+    kttx:'Tổng quan đầu điểm và biểu mẫu thêm hoạt động kiểm tra thường xuyên.',
+    knowledge:'Kết quả phân tích mức độ bao phủ yêu cầu cần đạt trong bản đồ tri thức.'
   };
   // Bảng đáp án tổng hợp các mã đề (trộn đề): mỗi dòng một mã, mỗi cột một câu theo phần.
   // MC: chữ cái; Đ/S: chuỗi Đ/S theo ý a–d; TLN: đáp án; TL: "TL". Kèm số câu gốc để đối chiếu.
@@ -887,8 +909,12 @@ function syncEditedQuestionsFromSheet(sheet,record){
     return {columns,rows};
   }
   function screenGuide(tab){
-    const g=SCREEN_GUIDES[tab]||SCREEN_GUIDES.overview;
-    return {...g,tips:g.tips.slice()};
+    const key=Object.hasOwn(SCREEN_GUIDES,tab)?tab:'overview';
+    const g=SCREEN_GUIDES[key];
+    return {...g,steps:g.steps.slice(),tips:g.tips.slice(),illustration:{
+      src:`assets/huong-dan/${key}.jpg`,alt:GUIDE_ILLUSTRATIONS[key],
+      caption:`Dữ liệu minh họa. ${GUIDE_ILLUSTRATIONS[key]}`
+    }};
   }
   const _stripCode=s=>String(s??'').replace(/```[\s\S]*?```/g,' ').replace(/`[^`]*`/g,' ');
   const _stripEmphasis=s=>s.replace(/\*\*[\s\S]*?\*\*/g,' ').replace(/<b\b[^>]*>[\s\S]*?<\/b>/gi,' ').replace(/<strong\b[^>]*>[\s\S]*?<\/strong>/gi,' ');

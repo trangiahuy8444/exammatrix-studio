@@ -50,6 +50,17 @@ test('Khôi phục tệp sao lưu rỗng đè lên dữ liệu đang có: bị c
   assert.equal(t.window.FirebaseState.currentData.bank.ppct.lessons.length, 3);
 });
 
+test('Khôi phục được bản sao lưu có kế hoạch KTĐG dù các kho khác trống', async () => {
+  const { a, t } = await account('restore-assessment-plan-only');
+  const plan = { id: 'AP-SAO-LUU', grade: a.grade, subject_name: a.subject, name: 'Kế hoạch minh họa' };
+  await t.window.FirebaseClient.replaceWorkspaceData({
+    bank: { questions: [], ppct: { lessons: [] } },
+    assessment_plans: [plan], matrices: [], revisions: [], exams: [], kttx: []
+  });
+  const stored = await t.window.FirebaseClient.loadFromCloudV2(t.window.FirebaseState.user, { db: M.firestore.db, helpers: M.firestore.helpers });
+  assert.equal(stored.data.assessment_plans[0].id, plan.id);
+});
+
 test('Thiếu câu khi tạo đề: thông báo chỉ rõ vị trí, số cần và số có', async () => {
   const engine = require('../public/static-exam-engine.js');
   const { fixture } = require('./static_api.test.cjs');

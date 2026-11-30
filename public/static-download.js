@@ -56,7 +56,11 @@
    entries.push({name:'Bao_cao_dong_goi_ho_so.txt',data:'GÓI HỒ SƠ WORD — '+members.length+' đề/mã\n'+warnings.join('\n')});
    return {bytes:exporter.zipFiles(entries),mime:'application/zip',filename:'Ho_so_'+name(record.id)+'.zip',warnings};
   }
-  if(format==='json')return {bytes:encode(JSON.stringify(answers||kind==='matrices'?record:studentRecord(record),null,2)),mime:'application/json;charset=utf-8',filename:prefix+'.json',warnings};
+  if(format==='json'){
+   const {lms_results,...document}=record;
+   const payload=answers||kind==='matrices'?document:studentRecord(document);
+   return {bytes:encode(JSON.stringify(payload,null,2)),mime:'application/json;charset=utf-8',filename:prefix+'.json',warnings};
+  }
   if(revision)warnings.push(...exporter.exportWarnings({revision:true}));
   const bytes=kind==='matrices'?exporter.matrixBytes(record):exporter.documentBytes(record,{answers,revision});
   return {bytes,mime:DOCX,filename:prefix+'.docx',warnings};

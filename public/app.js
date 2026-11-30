@@ -117,13 +117,13 @@ function setActiveGrade(nextGrade,opts={}){
  if(next==='all'){
   store.overviewGradeFilter='all';
   if(store.filters.grade!==''){store.filters.grade='';store.filters.lesson='';store.page=1;}
-  if(store.reviewFilters&&store.reviewFilters.grade!==''){store.reviewFilters.grade='';store.reviewFilters.lesson='';store.reviewIndex=0;}
+  if(store.reviewFilters&&store.reviewFilters.grade!==''){store.reviewFilters.grade='';store.reviewFilters.lesson='';store.reviewFilters.outcome='';store.reviewFilters.outcome_id='';store.reviewIndex=0;}
   store.revisionFilterGrade='all';
   store.examFilterGrade='all';
  }else{
   store.overviewGradeFilter=String(next);
   if(String(store.filters.grade)!==String(next)){store.filters.grade=String(next);store.filters.lesson='';store.page=1;}
-  if(store.reviewFilters&&String(store.reviewFilters.grade)!==String(next)){store.reviewFilters.grade=String(next);store.reviewFilters.lesson='';store.reviewIndex=0;}
+  if(store.reviewFilters&&String(store.reviewFilters.grade)!==String(next)){store.reviewFilters.grade=String(next);store.reviewFilters.lesson='';store.reviewFilters.outcome='';store.reviewFilters.outcome_id='';store.reviewIndex=0;}
   if(store.ppctGrade!==next)store.ppctGrade=next;
   if(store.assessmentPlanGrade!==next)store.assessmentPlanGrade=next;
   if(store.revisionGrade!==next)store.revisionGrade=next;
@@ -728,6 +728,7 @@ function renderKyStepper(){
  const model=C.kyStepperModel({matrices:store.matrixRecords||[],exams:store.exams||[],revisions:store.revisions||[],ppct:store.bank?.ppct},{grade:store.activeGrade,subject:subject(),period,tab:store.tab});
  const periods=[['GK1','Giữa học kì I'],['CK1','Cuối học kì I'],['GK2','Giữa học kì II'],['CK2','Cuối học kì II']];
  el.innerHTML=`<div class="ky-stepper-head"><label for="ky-period">Kỳ kiểm tra</label><select id="ky-period">${periods.map(([c,l])=>`<option value="${c}"${c===model.period?' selected':''}>${l}, ${esc(subject())} ${store.activeGrade}</option>`).join('')}</select><label for="ky-week">Kiểm tra đến hết tuần</label><input id="ky-week" type="number" min="1" max="40" step="1" value="${esc(currentScopeWeek()??'')}" placeholder="VD: 9" style="width:90px" title="Kho luật cảnh báo câu thuộc bài chưa học tới tuần này"></div>
+  <p class="small muted" data-backup-reminder${showBackupReminder()?'':' hidden'}>Hãy tải bản sao lưu trước khi chuẩn bị đề cho kỳ này.</p>
   <ol>${model.steps.map(s=>`<li class="ky-step ky-${s.state}${s.current?' ky-current':''}"><a href="#${s.tab}"${s.current?' aria-current="step"':''}><span class="ky-badge" aria-hidden="true">${s.state==='done'?'✓':s.n}</span><span>${esc(s.label)}</span><span class="ky-sr">${s.state==='done'?' (đã xong)':s.state==='fix'?' (cần sửa)':s.state==='doing'?' (đang làm)':''}</span></a></li>`).join('')}</ol>`;
  const sel=document.getElementById('ky-period');
  const wk=document.getElementById('ky-week');if(wk)wk.onchange=()=>{setScopeWeek(wk.value);};
@@ -759,14 +760,14 @@ function renderReview(){
   :['draft','needs_review'].includes(status)?`<div class="actions"><button type="button" class="primary" data-review-act="submit">Gửi duyệt</button><button type="button" data-review-act="edit">Sửa (E)</button></div>`
   :status==='approved'?`<div class="field"><label for="review-reason">Lý do thu hồi duyệt (bắt buộc)</label><textarea id="review-reason" rows="2"></textarea></div><div class="actions"><button type="button" data-review-act="return">Thu hồi duyệt, trả lại (R)</button></div>`:'';
  $('#review').innerHTML=(f.outcome?`<div class="callout">Đang lọc theo YCCĐ: <strong>${esc(f.outcome)}</strong> <button type="button" class="export-link" id="rv-clear-outcome">Bỏ lọc YCCĐ</button></div>`:'')+`<div class="page-head"><div><p class="eyebrow">Kiểm duyệt</p><h1>Duyệt câu hỏi</h1><p>Đã duyệt <strong>${p.approved}</strong>/${p.total} câu · chờ duyệt ${p.pending_review} · cần sửa lại ${p.needs_review} · nháp ${p.draft}</p></div><div class="actions"><button type="button" class="primary" id="rv-bulk-approve"${unapprovedInScope.length?'':' disabled'}>✅ Duyệt nhanh ${unapprovedInScope.length} câu chưa duyệt</button></div></div>
- <div class="card"><div class="filters">${sel('rv-status','Trạng thái',[['pending_review','Chờ duyệt'],['needs_review','Cần sửa lại'],['draft','Bản nháp'],['approved','Đã duyệt'],['all','Tất cả']],f.status)}${sel('rv-grade','Khối',[['','Tất cả'],...rvGrades.map(g=>[g,'Khối '+g])],f.grade)}${sel('rv-lesson','Bài',lessonOpts,f.lesson)}${sel('rv-level','Mức độ',[['','Tất cả'],...C.cognitiveLevels().map(level=>[level,level])],f.level)}${sel('rv-type','Dạng câu',[['','Tất cả'],['MC','Nhiều lựa chọn'],['YN','Đúng/Sai'],['SHORT','Trả lời ngắn'],['ES','Tự luận']],f.type)}${sel('rv-section','Mạch PPCT',[['','Tất cả mạch'],['core','Nội dung cốt lõi (Mục II.1)'],['elective_topic','Chuyên đề học tập (Mục II.2)']],f.section||'')}${sel('rv-origin','Nguồn',[['','Tất cả'],['teacher','Giáo viên'],['ai_gemini','AI (Gemini)'],['expansion','Ngân hàng mở rộng']],f.origin)}</div></div>
+ <div class="card"><div class="filters">${sel('rv-status','Trạng thái',[['pending_review','Chờ duyệt'],['unapproved','Chưa duyệt'],['needs_review','Cần sửa lại'],['draft','Bản nháp'],['approved','Đã duyệt'],['all','Tất cả']],f.status)}${sel('rv-grade','Khối',[['','Tất cả'],...rvGrades.map(g=>[g,'Khối '+g])],f.grade)}${sel('rv-lesson','Bài',lessonOpts,f.lesson)}${sel('rv-level','Mức độ',[['','Tất cả'],...C.cognitiveLevels().map(level=>[level,level])],f.level)}${sel('rv-type','Dạng câu',[['','Tất cả'],['MC','Nhiều lựa chọn'],['YN','Đúng/Sai'],['SHORT','Trả lời ngắn'],['ES','Tự luận']],f.type)}${sel('rv-section','Mạch PPCT',[['','Tất cả mạch'],['core','Nội dung cốt lõi (Mục II.1)'],['elective_topic','Chuyên đề học tập (Mục II.2)']],f.section||'')}${sel('rv-origin','Nguồn',[['','Tất cả'],['teacher','Giáo viên'],['ai_gemini','AI (Gemini)'],['expansion','Ngân hàng mở rộng']],f.origin)}</div></div>
  ${q?`<div class="card review-card"><div class="list-toolbar"><span>Câu <strong>${store.reviewIndex+1}</strong>/${queue.length} trong danh sách lọc</span><span class="actions"><button type="button" data-review-act="prev">‹ Trước (K)</button><button type="button" data-review-act="next">Sau (J) ›</button></span></div>
  <div class="q-meta"><span class="badge">Khối ${q.grade} · ${esc(q.lesson_code)} · ${esc(q.level)}</span><span class="badge">${esc(typeNames[q.type]||q.type)}</span>${q.competency ? `<span class="badge" style="background:#fef3c7;color:#92400e;font-weight:700">NL: ${esc(q.competency)}</span>` : ''}${badge(q)}${questionSectionBadge(q)}${String(q.origin||'').startsWith('ai')?'<span class="badge draft">Do AI tạo</span>':''}<span class="badge" style="background:#f1f5f9;color:#475569">🕒 Tạo: ${esc(date(C.createdAtOf(q)))}</span>${isTechId(q.id)?'':`<span class="q-id">${esc(q.id)}</span>`}</div>
  <div class="review-grid"><div><div class="question-text" style="white-space:normal">${C.questionTextHtml(q.question)}</div>${answer}</div><div><div class="callout"><strong>Yêu cầu cần đạt &amp; Năng lực</strong><br>${esc(q.learning_outcome||'Chưa gắn YCCĐ')}${q.competency ? `<br><span class="badge" style="background:#fef3c7;color:#92400e;font-weight:700;margin-top:6px;display:inline-block">NL: ${esc(q.competency)}</span>` : ''}</div>${qualityWarningsHtml(q)}${actions}${history}</div></div></div>`
  :empty('Không còn câu nào trong danh sách này','Đổi bộ lọc hoặc trạng thái để xem các câu khác.')}`;
- [['rv-status','status'],['rv-grade','grade'],['rv-lesson','lesson'],['rv-level','level'],['rv-type','type'],['rv-section','section'],['rv-origin','origin']].forEach(([id,key])=>{$('#'+id).onchange=e=>{f[key]=e.target.value;if(key==='grade'){f.lesson='';store.reviewIndex=0;setActiveGrade(e.target.value||'all');return;}store.reviewIndex=0;renderReview();};});
+ [['rv-status','status'],['rv-grade','grade'],['rv-lesson','lesson'],['rv-level','level'],['rv-type','type'],['rv-section','section'],['rv-origin','origin']].forEach(([id,key])=>{$('#'+id).onchange=e=>{f[key]=e.target.value;if(['grade','lesson'].includes(key)){f.outcome='';f.outcome_id='';}if(key==='grade'){f.lesson='';store.reviewIndex=0;setActiveGrade(e.target.value||'all');return;}store.reviewIndex=0;renderReview();};});
  $('#review').querySelectorAll('[data-review-act]').forEach(b=>b.onclick=()=>reviewAct(b.dataset.reviewAct));
- const clearOutcome=$('#rv-clear-outcome');if(clearOutcome)clearOutcome.onclick=()=>{f.outcome='';store.reviewIndex=0;renderReview();};
+ const clearOutcome=$('#rv-clear-outcome');if(clearOutcome)clearOutcome.onclick=()=>{f.outcome='';f.outcome_id='';store.reviewIndex=0;renderReview();};
  const bulkApproveBtn=$('#rv-bulk-approve');
  if(bulkApproveBtn)bulkApproveBtn.onclick=async()=>{
   if(!unapprovedInScope.length)return;
@@ -879,6 +880,71 @@ async function renderKttx(){
  el.querySelectorAll('[data-kt-edit]').forEach(b=>b.onclick=()=>{const act=st.activities.find(a=>a.id===b.dataset.ktEdit);if(!act)return;store.kttxDraft={...act,lesson_codes:[...(act.lesson_codes||[])],orientation:act.orientation||'',exam_id:act.exam_id||''};renderKttx();});
  el.querySelectorAll('[data-kt-del]').forEach(b=>b.onclick=async()=>{const a=st.activities.find(x=>x.id===b.dataset.ktDel);if(!a||!(await uiConfirm(`Xóa ${a.title}?`,{title:'Xóa hoạt động KTTX',confirmText:'Xóa',danger:true})))return;const done=await mutate('/api/kttx/delete',{id:a.id});if(done){notify('Đã xóa hoạt động KTTX.');renderKttx();}});
 }
+function renderBankHealth(subjectName, grade){
+ const box=$('#bank-health');
+ const kg=window.BankKnowledgeGraph;
+ if(!box||!kg||!window.FirebaseClient?.canHandle('/api/state'))return;
+ const period=store.dossierPeriod||store.examDraft?.exam_type||'GK1';
+ const matrices=kg.bankHealth({bank:store.bank,matrices:store.matrixRecords},
+  {subject:subjectName,grade,period,grades:grade==='all'?availableGrades():undefined});
+ const selectedMatrix=store.bankHealthMatrixId||store.examDraft?.matrix_id;
+ const matrix=matrices.find(m=>m.id===selectedMatrix)||matrices[0];
+ const cells=matrix?.cells||[];
+ const rows=cells.map((cell,i)=>`<tr${cell.short?' class="bank-health-short"':''}>
+   <th scope="row"><strong>${esc(cell.lesson_code)}</strong> ${esc(cell.lesson_name)}
+     ${cell.outcome?`<small>${esc(cell.outcome)}</small>`:''}</th>
+   <td>${esc(cell.level)}</td><td>${esc(typeNames[cell.kind]||cell.kind)}</td>
+   <td>${cell.need}</td><td>${cell.approved}</td><td>${cell.other}</td>
+   <td>${cell.short?`<strong>${cell.short}</strong>`:'0'}</td>
+   <td><div class="actions">${cell.short?`${cell.action==='review'?`<a href="#review" class="button" data-health-action="review" data-health-cell="${i}">Duyệt câu</a>`:''}
+     <a href="#bank" class="button" data-health-action="write" data-health-cell="${i}">Soạn câu</a>`:''}</div></td></tr>`).join('');
+ const issues=matrix?.issues||[];
+ box.hidden=false;
+ box.innerHTML=`<div class="bank-health-head"><h2 id="bank-health-title">Sức khỏe ngân hàng</h2>
+  <div class="actions">
+    <label for="bank-health-period">Kỳ kiểm tra
+      <select id="bank-health-period">${Object.entries(periodNames).filter(([code])=>code!=='TX'||period==='TX').map(([code,label])=>opt(code,label,code===period)).join('')}</select>
+    </label>
+    ${matrix?`<label for="bank-health-matrix">Ma trận
+      <select id="bank-health-matrix">${matrices.map(m=>opt(m.id,`Khối ${m.grade} · ${m.title}`,m.id===matrix.id)).join('')}</select>
+    </label>`:''}
+  </div></div>
+  ${!matrix?'<p class="muted">Kỳ này chưa có ma trận trong phạm vi đã chọn. <a href="#matrices">Mở Ma trận &amp; đặc tả</a>.</p>':`
+    ${rows?`<p class="muted">Số câu được đối chiếu theo từng ô. “Còn thiếu” là số câu cần thêm vào nhóm đã duyệt.</p>
+    <div class="table-wrap" tabindex="0" aria-label="Bảng sức khỏe ngân hàng"><table class="bank-health-table">
+     <thead><tr><th scope="col">Bài và YCCĐ</th><th scope="col">Mức độ</th><th scope="col">Dạng câu</th><th scope="col">Cần</th><th scope="col">Đã duyệt</th><th scope="col">Chưa duyệt</th><th scope="col">Còn thiếu</th><th scope="col">Thao tác</th></tr></thead>
+     <tbody>${rows}</tbody></table></div>`:'<p class="muted">Ma trận chưa có vị trí câu hỏi đủ thông tin để đối chiếu.</p>'}
+    ${issues.length?`<details><summary>${issues.length} vị trí cần kiểm tra trong ma trận</summary>
+      <ul>${issues.map(issue=>`<li>${esc(issue)}</li>`).join('')}</ul><a href="#matrices">Mở Ma trận &amp; đặc tả</a></details>`:''}`}`;
+ $('#bank-health-period').onchange=event=>{
+  store.dossierPeriod=event.target.value;
+  store.bankHealthMatrixId=null;
+  renderBankHealth(subjectName,grade);
+  $('#bank-health-period').focus();
+ };
+ const picker=$('#bank-health-matrix');
+ if(picker)picker.onchange=event=>{
+  store.bankHealthMatrixId=event.target.value;
+  renderBankHealth(subjectName,grade);
+  $('#bank-health-matrix').focus();
+ };
+ box.querySelectorAll('[data-health-action]').forEach(link=>link.onclick=event=>{
+  event.preventDefault();
+  const cell=cells[Number(link.dataset.healthCell)];
+  setActiveGrade(cell.grade,{skipRender:true,silent:true});
+  if(link.dataset.healthAction==='review'){
+   store.reviewFilters={...cell.filters};
+   store.reviewIndex=0;
+   location.hash='#review';
+  }else{
+   store.filters={grade:String(cell.grade),lesson:cell.lesson_code,type:cell.kind,level:cell.level,status:'active',section:'',competency:'',search:'',subject:''};
+   store.page=1;
+   location.hash='#bank';
+   openEditor(undefined,false,cell);
+  }
+ });
+}
+
 function renderOverview(){
  const s=subject();
  const qs=questions(),active=qs.filter(q=>q.review_status!=='archived'),ready=active.filter(q=>q.review_status==='approved');
@@ -942,6 +1008,7 @@ function renderOverview(){
  $('#overview').innerHTML=(!qs.length?`<div class="card"><h2>Bắt đầu với môn ${esc(s)}</h2><p class="muted">Ba bước đầu tiên: nhập phân phối chương trình, đưa câu hỏi vào ngân hàng, rồi mở kỳ kiểm tra để lập ma trận.</p><div class="actions"><a class="button primary" href="#ppct">Nhập phân phối chương trình</a><a class="button" href="#bank">Nhập câu hỏi</a></div></div>`:'')+
  `<div class="page-head"><div><h1>Hồ sơ kiểm tra</h1><p>Mỗi kỳ kiểm tra cần đủ sáu thành phần để nộp tổ. Dấu tích đỏ là phần đã xong.</p></div></div>`+
  bannerHtml+dossierHtml+
+ '<section id="bank-health" class="card" aria-labelledby="bank-health-title" hidden></section>'+
  `<div class="two-col dossier-side">
    <section class="card"><h2>Cần xử lí trước khi duyệt</h2>${issues.length?`<ul class="dossier-issues">${issues.slice(0,8).map(i=>{const ex=(store.exams||[]).find(x=>x.id===i.exam_id);const exAt=C.createdAtOf(ex);return `<li><span><strong>${esc(i.label)}, khối ${i.grade}.</strong> ${esc(i.text)}${exAt?` <span class="meta-time">· 🕒 Tạo: ${esc(date(exAt))}</span>`:''}</span><a href="#exams" data-open-exam="${esc(i.exam_id)}">Mở đề</a></li>`;}).join('')}</ul>`:'<p class="muted">Chưa có đề nào cần sửa. Kết quả kiểm định của từng đề hiện ở đây.</p>'}</section>
    <section class="card"><h2>Ngân hàng câu hỏi ${ovGrade==='all'?'':'khối '+esc(ovGrade)}</h2><p class="muted">Chỉ câu đã duyệt mới được dùng cho đề chính thức.</p>
@@ -949,6 +1016,7 @@ function renderOverview(){
     <div class="actions">${reviewWaiting?`<a class="button primary" href="#review">Duyệt ${reviewWaiting} câu</a>`:''}<a class="button" href="#bank">Mở ngân hàng</a></div>
    </section>
   </div>`;
+ renderBankHealth(s,ovGrade);
  document.querySelectorAll('#overview [data-dossier-period]').forEach(a=>a.addEventListener('click',()=>{const g=Number(a.dataset.dossierGrade);if(g&&g!==Number(store.activeGrade))setActiveGrade(g,{skipRender:true,silent:true});store.examDraft.exam_type=a.dataset.dossierPeriod;store.dossierPeriod=a.dataset.dossierPeriod;}));
  document.querySelectorAll('#overview [data-open-exam]').forEach(a=>a.addEventListener('click',()=>{store.examSubTab='saved';store.activeExamViewId=a.dataset.openExam;}));
  const ovSel=$('#overview-grade-select');
@@ -2580,7 +2648,7 @@ function editorStatusOptions(q){
  const keep=['approved','needs_review'].includes(s)?opt(s,`${statusNames[s]} (giữ nguyên nếu không sửa nội dung)`,true):'';
  return keep+opt('draft',statusNames.draft,s==='draft')+opt('pending_review','Gửi duyệt (chờ duyệt)',s==='pending_review');
 }
-function openEditor(id,duplicate=false){
+function openEditor(id,duplicate=false,cell){
  const old=id?questions().find(q=>q.id===id):null;
  if(old&&duplicate){
   const copy=structuredClone(old);
@@ -2591,6 +2659,11 @@ function openEditor(id,duplicate=false){
  }else{
   store.editing=old?structuredClone(old):{grade:Number(store.filters.grade)||effectiveGrade(),type:'MC',level:'Biết',lesson_code:store.filters.lesson||'',review_status:'draft',response_mode:'Trắc nghiệm',question:'',options:['','','',''],correct:0,option_explanations:['','','',''],max_score:1};
  }
+ if(!old&&cell)Object.assign(store.editing,{
+  grade:cell.grade,lesson_code:cell.lesson_code,type:cell.kind,level:cell.level,
+  outcome_index:cell.outcome_index,learning_outcome:cell.outcome,
+  response_mode:cell.kind==='ES'?'Tự luận':'Trắc nghiệm'
+ });
  const q=store.editing;$('#edit-title').textContent=duplicate?'Nhân bản câu hỏi':old?'Sửa câu hỏi':'Thêm câu hỏi';
  $('#question-form').innerHTML=`<div id="form-error" class="callout error" role="alert" hidden></div><div class="form-grid"><div class="field"><label for="edit-grade">Khối lớp</label><select id="edit-grade" name="grade">${gradeOptions(q.grade)}</select></div><div class="field"><label for="edit-type">Dạng câu</label><select id="edit-type" name="type">${Object.entries(typeNames).map(([k,v])=>opt(k,v,k===q.type)).join('')}</select></div><div class="field"><label for="edit-level">Mức độ</label><select id="edit-level" name="level">${C.levelOptions(q.level)}</select></div><div class="field full"><label for="edit-lesson">Bài theo PPCT</label><select id="edit-lesson" name="lesson_code" required></select><p id="edit-lesson-hint" class="small muted" style="margin-top:4px"></p></div><div class="field full"><label for="edit-outcome">Yêu cầu cần đạt</label><select id="edit-outcome" name="outcome_index" required></select></div><div class="field span2"><label for="edit-competency">Thành phần Năng lực (NLa, NLb, NLc, NLd, NLe)</label><div style="display:flex;gap:8px;align-items:center"><input id="edit-competency" name="competency" value="${esc(q.competency||'')}" placeholder="VD: NLa hoặc chọn nhanh..." style="flex:1"><select id="quick-comp-select" style="max-width:145px" onchange="if(this.value){$('#edit-competency').value=this.value;}"><option value="">-- Chọn nhanh --</option><option value="NLa"${q.competency==='NLa'?' selected':''}>NLa (Phương tiện CNTT)</option><option value="NLb"${q.competency==='NLb'?' selected':''}>NLb (Môi trường số)</option><option value="NLc"${q.competency==='NLc'?' selected':''}>NLc (Giải quyết vấn đề)</option><option value="NLd"${q.competency==='NLd'?' selected':''}>NLd (Học &amp; tự học)</option><option value="NLe"${q.competency==='NLe'?' selected':''}>NLe (Hợp tác)</option></select></div><p class="small muted" style="margin-top:2px">NLa: Sử dụng &amp; QL phương tiện CNTT · NLb: Môi trường số · NLc: Giải quyết vấn đề · NLd: Học &amp; tự học · NLe: Hợp tác</p></div><div class="field span2"><label for="edit-status">Trạng thái sau khi lưu</label><select id="edit-status" name="review_status">${editorStatusOptions(q)}</select></div><div class="field"><label for="edit-mode">Cách trả lời</label><select id="edit-mode" name="response_mode">${['Trắc nghiệm','Tự luận','Thực hành'].map(v=>opt(v,v,v===q.response_mode)).join('')}</select></div><div class="field full"><label for="edit-question">Nội dung câu hỏi</label><textarea id="edit-question" name="question" rows="5" required aria-describedby="question-edit-help">${esc(q.question)}</textarea><div class="actions" style="margin-top:8px"><button type="button" data-question-template="code">Chèn mã</button><button type="button" data-question-template="table">Chèn bảng</button></div><p id="question-edit-help" class="editor-note">Chèn mẫu tại con trỏ rồi thay nội dung trong mẫu. Giữ dòng đầu và cuối của đoạn mã; giữ dòng gạch ngang và số cột của bảng. Xem kết quả bên dưới. Câu có mã hoặc bảng được sửa đầy đủ tại cửa sổ này.</p><div style="margin-top:12px"><strong>Xem trước nội dung câu hỏi</strong><div id="question-live-preview" style="margin-top:8px;padding:12px;border:1px solid #d5dde5;border-radius:6px;min-height:48px"></div></div></div></div><div id="answer-editor" style="margin-top:20px"></div><div id="question-quality-warnings" aria-live="polite" style="margin-top:12px"></div><p class="editor-note">Câu mới mặc định là bản nháp. Câu chỉ được <strong>duyệt</strong> ở màn hình “Duyệt câu hỏi” với phiếu kiểm định. Sửa nội dung câu đã duyệt sẽ đưa câu về “Cần sửa lại”.</p><div class="dialog-bottom"><button type="button" data-close="edit-dialog">Hủy</button><button type="submit" class="primary">Lưu câu hỏi</button></div>`;
  const questionInput=$('#edit-question'),preview=$('#question-live-preview'),warnBox=$('#question-quality-warnings');
@@ -5748,10 +5821,130 @@ async function revisionAct(id,action){
  const done=await mutate('/api/revisions/transition',payload,result=>{store.revisions=result.revisions||store.revisions;});
  if(done){notify({publish:'Đã phát hành đề cương ôn tập cho học sinh.',lock:'Đã khóa đề cương ôn tập.',unlock:'Đã mở khóa đề cương.'}[action]);renderRevisions();}
 }
+function ahsBridgeButton(exam){
+ if(!window.FirebaseClient?.canHandle('/api/state')||store.canViewAnswers===false||
+    !window.BankAhsBridge?.isLocked(exam)||![8,9,10].includes(exam.grade))return '';
+ return `<button type="button" class="button" data-open-ahs-bridge="${esc(exam.id)}">Kết nối AHS-LMS</button>`;
+}
+
+function renderAhsResults(container, exam){
+ const bridge=window.BankAhsBridge;
+ const sessions=new Map();
+ for(const variant of store.exams.filter(record=>bridge.sameFamily(exam,record,subject()))){
+  for(const session of variant.lms_results||[]){
+   if(!sessions.has(session.sessionId))sessions.set(session.sessionId,[]);
+   for(const row of session.students||[])sessions.get(session.sessionId).push({variant,...row});
+  }
+ }
+ if(!sessions.size){
+  container.innerHTML='<h3>Kết quả theo câu</h3><p class="muted">Chưa có kết quả AHS-LMS cho bộ đề này.</p>';
+  return;
+ }
+ container.innerHTML=`<h3>Kết quả theo câu</h3><div class="form-grid">
+   <div class="field"${sessions.size===1?' hidden':''}><label for="ahs-result-session">Ca làm bài</label><select id="ahs-result-session">${[...sessions.keys()].map(id=>opt(id,id)).join('')}</select></div>
+   <div class="field span2"><label for="ahs-result-student">Mã học sinh</label><select id="ahs-result-student"></select></div>
+  </div><div id="ahs-result-detail" aria-live="polite"></div>`;
+ const sessionSelect=container.querySelector('#ahs-result-session');
+ const studentSelect=container.querySelector('#ahs-result-student');
+ const detail=container.querySelector('#ahs-result-detail');
+ function showStudent(){
+  const students=sessions.get(sessionSelect.value);
+  const attempt=students.find(row=>row.studentId===studentSelect.value);
+  if(!attempt){detail.textContent='Ca này chưa có kết quả.';return;}
+  const total=attempt.scores.reduce((sum,points)=>sum+points,0);
+  detail.innerHTML=`<p>${students.length} học sinh · Mã đề ${esc(attempt.variant.exam_code||'101')} · <strong>${esc(fmtPts(total))}/10 điểm</strong> cộng theo từng câu</p>
+   <div class="table-wrap"><table><caption class="sr-only">Điểm từng câu của học sinh đã chọn</caption>
+    <thead><tr><th scope="col">Vị trí trong đề</th><th scope="col">Mã câu nguồn</th><th scope="col">Điểm</th><th scope="col">Kết quả</th></tr></thead>
+    <tbody>${attempt.variant.questions.map((q,index)=>{
+     const earned=attempt.scores[index],max=Number(q.points);
+     const label=`${typeNames[q.type]||q.type} · Câu ${q.slot_number??index+1}`;
+     const score=`${fmtPts(earned)} / ${fmtPts(max)}`;
+     return `<tr><td>${esc(label)}</td><td>${esc(q.id)}</td><td>${esc(score)}</td><td>${bridge.isFullCredit(earned,max)?'Đạt tối đa':earned>0?'Đạt một phần':'Chưa đạt'}</td></tr>`;
+    }).join('')}</tbody></table></div>`;
+ }
+ function showSession(){
+  const students=sessions.get(sessionSelect.value).slice().sort((a,b)=>a.studentId.localeCompare(b.studentId,'vi',{numeric:true}));
+  studentSelect.innerHTML=students.map(row=>opt(row.studentId,row.studentId)).join('');
+  showStudent();
+ }
+ sessionSelect.onchange=showSession;
+ studentSelect.onchange=showStudent;
+ showSession();
+}
+
+function openAhsBridge(id){
+ const dialog=$('#ahs-bridge-dialog');
+ const exam=currentExams().find(record=>record.id===id);
+ const bridge=window.BankAhsBridge, state=window.FirebaseState;
+ if(!dialog||!bridge?.isLocked(exam)||store.canViewAnswers===false)return;
+ if(!state?.user||!state.workspaceReady){notify('Đăng nhập và chờ tải dữ liệu trước khi kết nối AHS-LMS.',true);return;}
+ const uid=state.user.uid;
+ const codes=bridge.selectVariants(exam,store.exams,subject()).map(item=>item.exam_code||'101');
+ dialog.innerHTML=`<div class="dialog-heading"><h2 id="ahs-bridge-title">Kết nối AHS-LMS</h2><button type="button" data-close="ahs-bridge-dialog" class="quiet">Đóng</button></div>
+  <p><strong>${esc(exam.title)}</strong> · Khối ${esc(exam.grade)} · Mã đề xuất ${esc(codes.join(', '))}</p>
+  <p>Tải gói đề đã khóa rồi nhập vào mục <strong>Ngân hàng đề</strong> của AHS-LMS. Tệp chứa đáp án dành cho giáo viên.</p>
+  <div class="actions">
+   <button type="button" class="primary" id="ahs-download-exam">Tải gói đề AHS-LMS</button>
+   <button type="button" id="ahs-upload-results">Nhập kết quả từ AHS-LMS</button>
+   <input type="file" id="ahs-results-file" accept=".json,application/json" hidden>
+  </div>
+  <p class="muted">Chọn tệp kết quả JSON do AHS-LMS xuất. Khi nhập lại theo ca, điểm của mã học sinh có trong tệp sẽ được cập nhật.</p>
+  <p id="ahs-bridge-status" role="status" hidden></p><section id="ahs-result-list"></section>`;
+ const download=dialog.querySelector('#ahs-download-exam');
+ const upload=dialog.querySelector('#ahs-upload-results');
+ const input=dialog.querySelector('#ahs-results-file');
+ const status=dialog.querySelector('#ahs-bridge-status');
+ const results=dialog.querySelector('#ahs-result-list');
+ function message(text,error=false){
+  status.className=error?'callout error':'callout';status.textContent=text;status.hidden=false;
+ }
+ function active(){return dialog.open && input.isConnected && window.FirebaseState?.user?.uid===uid;}
+ async function run(action){
+  download.disabled=true;upload.disabled=true;status.hidden=true;
+  try{await action();}
+  catch(error){if(active())message(detailError(error),true);}
+  finally{download.disabled=false;upload.disabled=false;}
+ }
+ download.onclick=()=>run(async()=>{
+  const {transfer}=await request('/api/exams/ahs-export',{id});
+  if(!active())return;
+  const filename='De_AHS_LMS_'+transfer.examId.replace(/[^A-Za-z0-9_-]/g,'_')+'.json';
+  saveStaticFile({bytes:new TextEncoder().encode(JSON.stringify(transfer,null,2)),mime:'application/json',filename});
+  message('Đã tạo gói đề để nhập vào AHS-LMS.');
+ });
+ upload.onclick=()=>input.click();
+ input.onchange=()=>{
+  const file=input.files?.[0];input.value='';
+  if(!file)return;
+  return run(async()=>{
+   if(file.size>bridge.RESULT_FILE_LIMIT)throw Error('Tệp kết quả vượt 4 MiB. Hãy xuất theo từng lớp từ AHS-LMS.');
+   let resultFile;
+   try{resultFile=JSON.parse(await file.text());}catch{throw Error('Tệp kết quả không đọc được dưới dạng JSON.');}
+   if(!active())return;
+   const res=await request('/api/exams/ahs-results',{id,resultFile});
+   if(window.FirebaseState?.user?.uid!==uid)return;
+   store.exams=res.exams;
+   if(!active())return;
+   renderAhsResults(results,exam);
+   message(res.changed?`Đã lưu kết quả của ${res.studentCount} học sinh.`:'Các kết quả trong tệp đã có trong bộ đề.');
+  });
+ };
+ renderAhsResults(results,exam);
+ dialog.showModal();
+}
+$('#ahs-bridge-dialog')?.addEventListener('close',event=>{
+ if(!event.currentTarget.open)event.currentTarget.replaceChildren();
+});
+window.addEventListener('exammatrix:workspace-ready',event=>{
+ const dialog=$('#ahs-bridge-dialog');
+ if(event.detail?.ready===false&&dialog?.open)dialog.close();
+});
+
 function examLinks(r){
  const base='/api/exams/'+encodeURIComponent(r.id)+'/export',ans=store.canViewAnswers!==false,editable=C.examEditable(r);
  return examLifecycle(r)+`<div class="card-actions">`+
   `<button type="button" class="export-link primary" data-view-exam="${esc(r.id)}" data-mode="student">👁 Xem toàn bộ đề</button>`+
+  ahsBridgeButton(r)+
   (!r.revision_id&&editable?`<button type="button" class="button" data-create-rev-from-exam="${esc(r.id)}" style="background:#166534;color:#fff;border-color:#166534;font-weight:700">📝 Tạo đề cương từ đề này</button>`:'')+
   `<button type="button" class="button" data-export-spec-to-matrix="${esc(r.id)}" style="background:#0267B1;color:#fff;border-color:#0267B1;font-weight:700">📋 Trích xuất sang Bảng 2 Đặc tả</button>`+
   `<button type="button" class="button" data-open-custom-export="${esc(r.id)}" style="background:#0267B1;color:#fff;border-color:#0267B1;font-weight:700">⚙️ Tùy biến xuất hồ sơ</button>`+
@@ -6328,6 +6521,7 @@ document.addEventListener('click',event=>{
  const openCustomRevExport=event.target.closest('[data-open-custom-rev-export]');if(openCustomRevExport){openCustomRevExportDialog(openCustomRevExport.dataset.openCustomRevExport);return;}
  const openCustomBankExport=event.target.closest('[data-open-custom-bank-export]');if(openCustomBankExport){openCustomBankExportDialog();return;}
  const compareExam=event.target.closest('[data-compare-exam]');if(compareExam){openExamComparison(compareExam.dataset.compareExam);return;}
+ const ahs=event.target.closest('[data-open-ahs-bridge]');if(ahs){openAhsBridge(ahs.dataset.openAhsBridge);return;}
  const viewExam=event.target.closest('[data-view-exam]');if(viewExam){const ex=store.exams.find(r=>r.id===viewExam.dataset.viewExam);if(ex)openExamViewer(ex,viewExam.dataset.mode||'student');return;}
  const editExam=event.target.closest('[data-edit-exam]');if(editExam){openExamMetaEditor(editExam.dataset.editExam);return;}
  const dupExam=event.target.closest('[data-dup-exam]');if(dupExam){duplicateExam(dupExam.dataset.dupExam);return;}
@@ -7623,133 +7817,105 @@ Hãy trả về duy nhất mảng JSON các câu hỏi (không thêm bất kỳ 
 }
 initAiAssistant();
 
-// Quản lý Sao lưu & Khôi phục Dữ liệu (Google Drive / JSON Backup)
+// Sao lưu toàn bộ không gian giáo viên, kể cả những môn và khối đang không được chọn.
+function workspaceBackupKey(){
+  const uid=window.FirebaseState?.user?.uid;
+  return uid ? 'exammatrix_workspace_backup_at:'+uid : '';
+}
+function showBackupReminder(){
+  const key=workspaceBackupKey();
+  const recent=key&&Date.now()-Number(browserValue('localStorage',key))<7*24*60*60*1000;
+  return Boolean(key&&window.FirebaseState.workspaceReady&&store.canViewAnswers!==false&&!recent);
+}
 function initBackupManager() {
-  const btn = $('#btn-backup-data');
+  const menuButton = $('#btn-backup-data');
+  const downloadButton = $('#btn-download-workspace-backup');
   const dialog = $('#backup-dialog');
-  if (!btn || !dialog) return;
+  const backup = window.BankWorkspaceBackup;
+  if (!menuButton || !dialog || !backup) return;
 
-  btn.onclick = () => dialog.showModal();
+  const updateButton = () => {
+    if (downloadButton) downloadButton.hidden = !window.FirebaseState?.workspaceReady || !window.FirebaseState.user || store.canViewAnswers===false;
+  };
+  updateButton();
+  window.addEventListener('exammatrix:workspace-ready', updateButton);
+  window.addEventListener('exammatrix:workspace-ready', () => {
+    document.querySelectorAll('[data-backup-reminder]').forEach(el => el.hidden = !showBackupReminder());
+  });
+  menuButton.onclick = () => dialog.showModal();
 
-  // Xuất toàn bộ dữ liệu ra tệp JSON
-  const exportBtn = $('#btn-export-full-backup');
-  if (exportBtn) {
-    exportBtn.onclick = () => {
-      const exportData = {
-        app: 'ExamMatrix Studio',
-        version: '2.0',
-        exported_at: new Date().toISOString(),
-        owner_email: (window.FirebaseState?.user?.email) || 'offline_teacher',
-        bank: store.bank || { questions: [] },
-        revisions: store.revisions || [],
-        exams: store.exams || [],
-        matrices: store.matrixRecords || [],
-        kttx: Array.isArray(store.kttx?.activities) ? store.kttx.activities : (window.FirebaseState?.currentData?.kttx || [])
+  function download(useZip) {
+    try {
+      const state = window.FirebaseState;
+      if (store.canViewAnswers===false) throw new Error('Tài khoản chưa có quyền sao lưu đề và đáp án.');
+      if ((state?.user && !state.workspaceReady) || !store.bank) {
+        throw new Error('Chưa nạp xong dữ liệu. Hãy tải lại trang và thử sao lưu khi dữ liệu đã sẵn sàng.');
+      }
+      const now = new Date();
+      const kind = useZip ? 'zip' : 'json';
+      const data = window.FirebaseClient?.canHandle('/api/state') ? state.currentData : {
+        bank:store.bank, exams:store.exams, revisions:store.revisions, matrices:store.matrixRecords,
+        assessment_plans:store.assessmentPlans, kttx:store.kttx?.activities, profile:store.profile
       };
-      const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-      const a = document.createElement('a');
-      const dStr = new Date().toISOString().slice(0, 10);
-      a.href = URL.createObjectURL(blob);
-      a.download = `ExamMatrix_Backup_${dStr}.json`;
-      a.click();
-      notify('Đã xuất toàn bộ dữ liệu ra tệp JSON thành công! Thầy/Cô có thể cất file này lên Google Drive cá nhân.');
-    };
+      const content = useZip ? backup.createArchive(data, now) : backup.createJson(data, now);
+      const url = URL.createObjectURL(new Blob([content], { type: useZip ? 'application/zip' : 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      const day = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+      link.download = 'ExamMatrix_Backup_' + day + '.' + kind;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const key = workspaceBackupKey();
+      if (key) setBrowserValue('localStorage', key, String(now.getTime()));
+      document.querySelectorAll('[data-backup-reminder]').forEach(el => el.hidden = true);
+      notify(useZip ? 'Đã tạo gói sao lưu gồm JSON và Excel.' : 'Đã tạo bản sao lưu JSON.');
+    } catch (error) {
+      const hint = useZip && /32 MiB/.test(error.message) ? ' Mở Tiện ích → Sao lưu & Khôi phục → Chỉ tải JSON để giữ toàn bộ dữ liệu.' : '';
+      notify(error.message+hint, true);
+    }
   }
+  if (downloadButton) downloadButton.onclick = () => download(true);
+  $('#btn-export-full-backup').onclick = () => download(true);
+  $('#btn-export-backup-json').onclick = () => download(false);
 
-  // Khôi phục từ tệp JSON
-  const triggerBtn = $('#btn-trigger-restore');
   const fileInput = $('#input-restore-backup');
   const statusDiv = $('#restore-status');
-
-  if (triggerBtn && fileInput) {
-    triggerBtn.onclick = () => fileInput.click();
-    fileInput.onchange = (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = async (evt) => {
-        try {
-          const data = JSON.parse(evt.target.result);
-          const payload = (data && data.data && typeof data.data === 'object') ? data.data : data;
-          const bankQs = payload.bank?.questions || (Array.isArray(payload.bank) ? payload.bank : (payload.questions || []));
-          const revs = payload.revisions || [];
-          const exams = payload.exams || [];
-          const mats = payload.matrices || [];
-          const kttxs = Array.isArray(payload.kttx) ? payload.kttx : [];
-
-          if (!bankQs.length && !revs.length && !exams.length && !mats.length && !kttxs.length) {
-            if (statusDiv) {
-              statusDiv.textContent = '⚠️ Tệp sao lưu rỗng hoặc không đúng định dạng của ExamMatrix Studio.';
-              statusDiv.style.display = 'block';
-            }
-            notify('Tệp sao lưu rỗng hoặc không đúng định dạng của ExamMatrix Studio.', true);
-            return;
-          }
-
-          const msg = `Thầy/Cô có muốn khôi phục dữ liệu từ tệp này không?\n\n• ${bankQs.length} câu hỏi ngân hàng\n• ${revs.length} đề cương ôn tập\n• ${exams.length} đề kiểm tra\n• ${mats.length} ma trận & đặc tả\n• ${kttxs.length} hoạt động KTTX\n\nDữ liệu hiện tại sẽ được cập nhật đồng bộ.`;
-          if (!(await uiConfirm(msg, { title: 'Khôi phục dữ liệu từ tệp sao lưu', confirmText: 'Khôi phục dữ liệu', danger: true }))) return;
-
-          const restoredPpct = (payload.bank?.ppct && Array.isArray(payload.bank.ppct.lessons))
-            ? payload.bank.ppct
-            : (store.bank?.ppct || { lessons: [], cleared_grades: [] });
-          const restoredCatalogs = Array.isArray(payload.bank?.competency_catalogs)
-            ? payload.bank.competency_catalogs
-            : (store.bank?.competency_catalogs || []);
-
-          if (store) {
-            store.bank = {
-              ...(store.bank || {}),
-              questions: bankQs,
-              ppct: restoredPpct,
-              competency_catalogs: restoredCatalogs
-            };
-            store.revisions = revs;
-            store.exams = exams;
-            store.matrixRecords = mats;
-            store.kttx = null;
-          }
-
-          if (window.FirebaseClient?.replaceWorkspaceData) {
-            try {
-              await window.FirebaseClient.replaceWorkspaceData({
-                bank: {
-                  questions: bankQs,
-                  ppct: restoredPpct,
-                  competency_catalogs: restoredCatalogs
-                },
-                revisions: revs,
-                exams: exams,
-                matrices: mats,
-                kttx: kttxs
-              });
-            } catch (syncErr) {
-              // Chưa lưu được lên đám mây (chưa đăng nhập, mất mạng, xung đột): không báo thành công.
-              throw syncErr;
-            }
-          } else {
-            throw new Error('Chưa nạp được bộ lưu trữ đám mây. Hãy tải lại trang rồi khôi phục lại.');
-          }
-
-          if (typeof render === 'function') render();
-          if (statusDiv) {
-            statusDiv.textContent = `✓ Đã khôi phục thành công: ${bankQs.length} câu hỏi, ${revs.length} đề cương, ${exams.length} đề kiểm tra, ${kttxs.length} hoạt động KTTX.`;
-            statusDiv.style.display = 'block';
-          }
-          notify('Khôi phục dữ liệu từ bản sao lưu thành công!');
-          setTimeout(() => dialog.close(), 1200);
-        } catch(err) {
-          // Không lưu được thì nạp lại dữ liệu đang có để màn hình không hiện bản chưa lưu.
-          if (typeof load === 'function') load().catch(() => {});
-          if (statusDiv) {
-            statusDiv.textContent = '⚠️ Chưa khôi phục được dữ liệu: ' + err.message;
-            statusDiv.style.display = 'block';
-          }
-          notify('Chưa khôi phục được dữ liệu: ' + err.message, true);
-        }
-      };
-      reader.readAsText(file);
-    };
-  }
+  $('#btn-trigger-restore').onclick = () => fileInput.click();
+  fileInput.onchange = async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!file) return;
+    const uid = window.FirebaseState?.user?.uid;
+    try {
+      const text = await file.text();
+      let payload;
+      try { payload = JSON.parse(text); }
+      catch { throw new Error('Tệp không đọc được dưới dạng JSON. Nếu đã tải gói ZIP, hãy giải nén trước.'); }
+      const data = backup.restoreData(payload);
+      const counts = [
+        [data.bank.questions.length, 'câu hỏi'], [data.bank.ppct?.lessons.length || 0, 'bài PPCT'],
+        [data.matrices?.length || 0, 'ma trận'], [data.revisions?.length || 0, 'đề cương'],
+        [data.exams?.length || 0, 'đề kiểm tra'], [data.assessment_plans?.length || 0, 'kế hoạch KTĐG'],
+        [data.kttx?.length || 0, 'hoạt động KTTX']
+      ];
+      const msg = 'Dữ liệu hiện tại sẽ được thay bằng dữ liệu trong tệp.\n\n' + counts.map(([count,label]) => count+' '+label).join('\n');
+      if (!(await uiConfirm(msg, { title:'Khôi phục dữ liệu từ tệp sao lưu', confirmText:'Khôi phục dữ liệu', danger:true }))) return;
+      if (window.FirebaseState?.user?.uid !== uid || (uid && !window.FirebaseState.workspaceReady)) {
+        throw new Error('Tài khoản đã thay đổi hoặc dữ liệu chưa được nạp. Hãy mở lại tệp sao lưu.');
+      }
+      const result = await window.FirebaseClient.replaceWorkspaceData(data);
+      if (result?.pending) throw new Error('Bản khôi phục đang chờ đồng bộ.');
+      statusDiv.textContent = 'Đã khôi phục dữ liệu từ tệp sao lưu.';
+      statusDiv.style.display = 'block';
+      notify(statusDiv.textContent);
+    } catch (error) {
+      statusDiv.textContent = 'Chưa khôi phục được dữ liệu: '+error.message;
+      statusDiv.style.display = 'block';
+      notify(statusDiv.textContent, true);
+    }
+  };
 }
 initBackupManager();
 
@@ -7760,6 +7926,7 @@ function renderScreenGuide() {
   const g = C.screenGuide(store.tab);
   pane.innerHTML = `<div class="callout"><strong>${esc(g.title)}</strong><p>${esc(g.purpose)}</p></div>
     <h3>Các bước thực hiện</h3><ol>${g.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+    ${g.illustration ? `<figure class="guide-illustration"><img src="${esc(g.illustration.src)}" alt="${esc(g.illustration.alt)}" loading="lazy"><figcaption>${esc(g.illustration.caption)}</figcaption></figure>` : ''}
     ${g.tips.length ? `<h3>Lưu ý</h3><ul>${g.tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     <p class="muted">Chuyển sang màn hình khác rồi mở lại Hướng dẫn để xem hướng dẫn của màn hình đó. Các thẻ bên cạnh là cẩm nang chung.</p>`;
 }
@@ -7820,6 +7987,11 @@ initUserGuide();
 function setGlobalSubject(subj) {
   if (!subj) return;
   saveBrowserExamDraft();
+  if (subject()!==subj && store.reviewFilters?.outcome) {
+    store.reviewFilters.outcome='';
+    store.reviewFilters.outcome_id='';
+    store.reviewIndex=0;
+  }
   store.selectedSubject = subj;
   if(window.FirebaseClient?.canHandle('/api/state'))store.context={...store.context,...window.BankStaticEngine.subjectContext(subj)};
   store.ppctSubject = subj;

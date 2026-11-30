@@ -5,6 +5,10 @@
 
 ## Hiện tại
 
+**30/11/2026 — Cầu nối AHS-LMS, Giai đoạn 2:** xuất các mã đề đã khóa, phân mã trong ca thi AHS-LMS, xuất và nhập lại điểm từng câu theo mã LMS. Xem [hướng dẫn mở ca và nhận điểm](CAU_NOI_AHS_LMS.md). Giai đoạn 3 bắt đầu sau khi giáo viên xác nhận quy trình này.
+
+**30/11/2026 — ExamMatrix Studio, Giai đoạn 1:** bổ sung bảng Sức khỏe ngân hàng, hướng dẫn theo màn hình có ảnh và PDF, thiết lập tài khoản giáo viên lần đầu và sao lưu toàn bộ dữ liệu. Giai đoạn 1 chờ giáo viên xác nhận trên bản Pages. Sau khi xác nhận và chọn loại bài kiểm tra thử, thực hiện cầu nối AHS-LMS ở Giai đoạn 2 theo [kế hoạch nâng cấp](KE_HOACH_NANG_CAP_THEO_NGAN_HANG_DE_360.md).
+
 **24/11/2026 — cập nhật tài liệu theo mã nguồn mới:** từ 20 đến 24/11 bản Pages (chạy trong trình duyệt) được mở rộng nhiều: lưu Google Drive và Firestore, PPCT chuẩn 7 cột, danh mục năng lực 13 môn, kế hoạch kiểm tra đánh giá, nhập Excel/JSON/Markdown theo kiểu thêm vào, luồng ra đề một cửa. Chi tiết theo commit trong `NHAT_KY.md`; mô tả kiến trúc trong mục "Pages build" của `CLAUDE.md`. Các mốc chưa đổi trạng thái: cần chạy lại toàn bộ kiểm thử, kiểm quy chuẩn xuất bản và để giáo viên xác nhận kết quả.
 
 **19/11/2026 — nạp danh mục năng lực/chỉ báo:** đã triển khai theo thiết kế giáo viên đồng ý, kiểm bằng dữ liệu minh họa trên File/Chromium và Python/Django. Kế hoạch: `KE_HOACH_DANH_MUC_NANG_LUC.md`; hướng dẫn/kết quả: `../acceptance/2026-11-19-vat-li/NAP_DANH_MUC.md`. Chờ giáo viên thử tài liệu thật; chưa push và không đánh dấu nghiệm thu mốc C/D.

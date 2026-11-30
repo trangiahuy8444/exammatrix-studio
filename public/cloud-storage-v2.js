@@ -86,6 +86,8 @@
       active_grades: activeGrades,
       active_grade: activeGrade,
       active_subject: activeSubject,
+      ...(p.onboarding_completed === true ? { onboarding_completed: true } : {}),
+      ...(['THCS', 'THPT', 'THCS_THPT'].includes(p.education_level) ? { education_level: p.education_level } : {}),
       // Ngưỡng của tổ cho kho luật kiểm định (Bản đồ tri thức): tỉ lệ đề cương 90–100%, thời gian kiểm tra định kì.
       ...(p.rule_config && typeof p.rule_config === 'object' ? { rule_config: {
         de_cuong_min_percent: Math.max(90, Math.min(100, Math.round(Number(p.rule_config.de_cuong_min_percent)) || 90)),

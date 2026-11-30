@@ -18,7 +18,15 @@ Hoàn tất khóa các mã dự kiến trước khi nạp gói lần đầu. Gó
 2. Trong **ExamMatrix → Đề đã lưu**, mở đề nguồn và chọn chức năng nhận kết quả AHS-LMS. ExamMatrix đối chiếu từng mã đề và mã câu với bản đã khóa trước khi gắn kết quả.
 3. Có thể xuất lại sau khi chấm bổ sung. Phần xuất dùng lượt đã chấm đầy đủ mới nhất trong gói cho mỗi mã LMS. Nếu mã LMS bị trùng giữa các lớp trong cùng gói, đối soát mã trước khi xuất.
 
-Tệp đi chỉ gồm đề và khóa chấm. Tệp về chỉ gồm mã LMS, mã đề, mã câu, điểm từng câu và trạng thái đủ điểm của câu. Với câu có điểm thành phần, điểm đạt và trạng thái đủ điểm vẫn được ghi riêng. Mã LMS thuộc dữ liệu cần bảo vệ và được dùng để đối chiếu kết quả đánh giá.
+Tệp đi gồm đề và khóa chấm. Tệp về lưu mã LMS, mã đề, mã câu, điểm từng câu và trạng thái đủ điểm của câu. Từ Giai đoạn 3, tệp về có thể kèm tổng lượt chọn phương án theo mã đề và phân biệt ca xuất theo từng lớp. Mã LMS thuộc dữ liệu cần bảo vệ và được dùng để đối chiếu kết quả đánh giá.
+
+## Phân tích và luyện lại sau ca
+
+1. Sau khi nhập kết quả, mở **Kết nối AHS-LMS** và chọn ca hoặc lớp. Chọn **Kết quả theo YCCĐ** để xem số học sinh đạt và mã LMS cần hỗ trợ. Có thể đổi ngưỡng mặc định 70% trước khi bấm **Tải báo cáo YCCĐ (.docx)**.
+2. Mở **Chỉ số từng câu** để xem tỷ lệ đạt tối đa, điểm tương đối và chênh lệch tỷ lệ đủ điểm giữa nhóm điểm cao và thấp trên phần còn lại của đề. Chỉ báo phân biệt cần tối thiểu 20 bài và hai nhóm điểm tách được. Thống kê lựa chọn cần dữ liệu tổng hợp, với tối thiểu 5 bài trên mỗi mã đề liên quan. Tệp cũ vẫn dùng được cho phân tích dựa trên điểm.
+3. Khi có chỉ báo bất thường, đối chiếu nội dung câu rồi chọn **Đánh dấu cần sửa** nếu cần. Tùy chọn **Ưu tiên câu đã có kết quả kiểm chứng từ đề trước** trong trình tạo đề dùng kết quả làm bài của đúng phiên bản câu.
+4. Chọn **Tạo bộ luyện cho nhóm** hoặc chọn mã LMS rồi bấm **Tạo bộ luyện cho mã đang chọn**. ExamMatrix dùng tối đa 20 câu đã duyệt, tối đa một câu cho mỗi YCCĐ cần hỗ trợ, tránh lặp câu đã khóa. Màn hình báo số YCCĐ có câu luyện phù hợp.
+5. Trong **AHS-LMS → Cấu hình → Bộ câu luyện ExamMatrix**, nhập tệp, chọn lớp và phát hành. Gửi mã cho nhóm hoặc học sinh cần luyện. Học sinh chọn **Ôn tập**, khối và lớp rồi nhập mã. Mã cấp quyền mở bộ luyện khi lớp đang mở ôn tập. Điểm tự đối chiếu chỉ hiện trong lượt luyện. Giáo viên có thể thu hồi mã ở cùng màn hình.
 
 ## Phạm vi phát hành
 

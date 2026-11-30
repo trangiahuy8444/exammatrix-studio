@@ -1,6 +1,6 @@
 # Kiểm thử Giai đoạn 2 · Cầu nối ExamMatrix và AHS-LMS
 
-Ngày kiểm thử 30/11/2026. Bản cục bộ dùng đề tự soạn, tài khoản giả lập và Firebase Emulator. Chờ xác nhận phát hành trước khi dùng với lớp thật.
+Ngày kiểm thử 30/11/2026. Bản cục bộ dùng đề tự soạn, tài khoản giả lập và Firebase Emulator. Kết quả phát hành thật ghi ở cuối biên bản.
 
 | Hạng mục | Kết quả |
 | --- | --- |
@@ -14,3 +14,11 @@ Ngày kiểm thử 30/11/2026. Bản cục bộ dùng đề tự soạn, tài kh
 - AHS-LMS đạt 245 bài Node, bỏ qua 3 bài cần dữ liệu riêng. Vitest đạt 243/243. Lint, build production và kiểm tra chống lọt mã đề trong bản build đều đạt. Firestore Emulator đạt 26/26.
 
 [Hướng dẫn mở ca và nhận điểm](../../docs/CAU_NOI_AHS_LMS.md)
+
+
+## Phát hành thật ngày 30/11/2026
+
+- ExamMatrix `6b281c6` đã phát hành. Đã đối chiếu trang chính, mã cầu nối, mã ứng dụng và cẩm nang PDF. [GitHub Actions](https://github.com/trangiahuy8444/exammatrix-studio/actions/runs/46374387244)
+- AHS-LMS `25b61d0` đã phát hành trên nền `aba12a4` của GitHub. Cả ba trang và bốn tệp JavaScript đã đối chiếu khớp với gói phát hành. Ca giả lập chạy lại trên đúng mã này. Bộ Firestore Rules đạt 43/43 bài.
+  [GitHub Actions](https://github.com/trangiahuy8444/AHS-LMS/actions/runs/46374386509)
+- Rules project `ahs-lms` đang dùng ruleset `d1798db0-ae31-4f08-973e-50506db770f8`. SHA-256 đối chiếu đúng tệp phát hành là `7ea736cfad6da40db915a3be41fd4c44c062973f5a0cd1c4c8c4b781f2639f66`. Ruleset liền trước là `8c8628e8-3632-4f09-88d4-99d895254edd`.

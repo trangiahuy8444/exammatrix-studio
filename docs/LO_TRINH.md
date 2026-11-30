@@ -5,6 +5,10 @@
 
 ## Hiện tại
 
+**30/11/2026 — Giai đoạn 4:** triển khai cục bộ phiếu tô ô A4 ngang theo mã đề đã khóa và chế độ trình chiếu câu đã duyệt. Đọc ảnh, nhận ảnh từ camera và chấm thử trong trình duyệt. Chờ thử bằng bản in và camera thực tế trước khi lấy điểm, cùng xác nhận phát hành. [Hướng dẫn thao tác](HUONG_DAN_SU_DUNG.md#phiếu-tô-ô-cho-bài-giấy)
+
+**30/11/2026 — Giai đoạn 3:** triển khai cục bộ phân tích câu hỏi, ưu tiên câu đã kiểm chứng, báo cáo YCCĐ và bộ câu luyện riêng trên AHS-LMS. Xem [cách dùng sau ca](CAU_NOI_AHS_LMS.md#phân-tích-và-luyện-lại-sau-ca). Chờ nghiệm thu trên bản thử và xác nhận phát hành.
+
 **30/11/2026 — Cầu nối AHS-LMS, Giai đoạn 2:** xuất các mã đề đã khóa, phân mã trong ca thi AHS-LMS, xuất và nhập lại điểm từng câu theo mã LMS. Xem [hướng dẫn mở ca và nhận điểm](CAU_NOI_AHS_LMS.md). Giai đoạn 3 bắt đầu sau khi giáo viên xác nhận quy trình này.
 
 **30/11/2026 — ExamMatrix Studio, Giai đoạn 1:** bổ sung bảng Sức khỏe ngân hàng, hướng dẫn theo màn hình có ảnh và PDF, thiết lập tài khoản giáo viên lần đầu và sao lưu toàn bộ dữ liệu. Giai đoạn 1 chờ giáo viên xác nhận trên bản Pages. Sau khi xác nhận và chọn loại bài kiểm tra thử, thực hiện cầu nối AHS-LMS ở Giai đoạn 2 theo [kế hoạch nâng cấp](KE_HOACH_NANG_CAP_THEO_NGAN_HANG_DE_360.md).

@@ -15,6 +15,17 @@ Khi đã đăng nhập và tải xong dữ liệu, bấm **Tải bản sao lưu*
 
 Mở **Tạo đề kiểm tra → Đề đã lưu → Kết nối AHS-LMS** để tải gói đề hoặc nhập lại kết quả từng câu. Xem [quy trình mở ca và nhận kết quả](CAU_NOI_AHS_LMS.md).
 
+## Phiếu tô ô cho bài giấy
+
+1. Trong **Tạo đề kiểm tra → Đề đã lưu**, tìm đúng mã đề đã khóa, mở **Phiếu tô ô** rồi chọn **Mở bản in phiếu**. In A4 ngang, giữ đủ bốn dấu đen và dòng dấu nhận dạng mã phiếu.
+2. Học sinh tô đậm một lựa chọn cho mỗi dòng. Với câu Đúng/Sai, từng ý có một dòng riêng. Mỗi phiếu chứa tối đa 42 dòng. Câu trả lời ngắn và tự luận được chấm riêng.
+3. Mở lại đúng mã đề. Chọn **Mở camera** hoặc **Chọn ảnh phiếu**. Đặt giấy trên nền sáng, hướng tiêu đề lên trên, tránh bóng đổ và đưa phiếu vừa khung hình. Nếu ảnh bị từ chối, kiểm tra mã đề và chụp lại.
+4. Đối chiếu tất cả lựa chọn với ảnh. Sửa hoặc xác nhận bỏ trống các dòng cần kiểm tra rồi chọn **Xác nhận và tính điểm trắc nghiệm**. Điểm tạm và ảnh chỉ hiện trong trình duyệt. Trước khi lấy điểm thật, thử bằng bản in và camera sẽ dùng rồi so kết quả với chấm tay.
+
+## Trình chiếu câu hỏi để củng cố
+
+Trong **Ngân hàng câu hỏi**, chọn các câu muốn trình chiếu hoặc dùng bộ lọc rồi mở **Trình chiếu câu hỏi**. Chế độ này dùng câu đã duyệt, có nút **Toàn màn hình**, phím mũi tên để chuyển câu và phím **D** để hiện hoặc ẩn đáp án nếu tài khoản có quyền. Đáp án tự ẩn khi chuyển câu. Hoạt động củng cố không tính điểm.
+
 ## PHẦN 1. QUY TRÌNH RA ĐỀ KHẢO THÍ 6 BƯỚC KHÉP KÍN (WIZARD 6 BƯỚC)
 
 Hệ thống ExamMatrix Studio vận hành theo chu trình chuẩn hóa khép kín 6 bước (Milestone C1 & C2):

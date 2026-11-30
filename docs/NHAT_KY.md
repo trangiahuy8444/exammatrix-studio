@@ -1,3 +1,25 @@
+## 30/11/2026 — Đối chiếu bản chuẩn bị phát hành Giai đoạn 3–4
+
+- Ghép thay đổi lên đầu `origin/main` `6b281c6`. Django dùng danh sách JS/CSS đóng gói chung cho điểm phục vụ tệp và hai đường dẫn gốc, `/app/`. Kiểm thử xác nhận các tệp Giai đoạn 3–4 tải được và đường dẫn ngoài danh sách vẫn trả 404.
+- Giao diện tạo đề ghi rõ tùy chọn ưu tiên dùng kết quả kiểm chứng từ đề trước. Chạy lại Node 268/268, Django 113/113 và kiểm tra Chrome với dữ liệu minh họa. Bản chuẩn bị phát hành vẫn ở máy.
+
+## 30/11/2026 — Phiếu tô ô và trình chiếu, Giai đoạn 4
+
+- In một trang A4 ngang theo mã đề đã khóa, tối đa 42 dòng tô cho câu nhiều lựa chọn và các ý Đúng/Sai. Camera hoặc tệp ảnh được đọc trong trình duyệt, kiểm tra dấu mã phiếu và yêu cầu giáo viên rà các lựa chọn trước khi tính điểm trắc nghiệm tạm. Câu trả lời ngắn và tự luận được chấm riêng.
+- Ngân hàng trình chiếu câu đã duyệt theo lựa chọn hoặc bộ lọc. Giáo viên chuyển câu bằng phím mũi tên, hiện đáp án theo quyền và có thể dùng chế độ toàn màn hình. Hoạt động củng cố không tính điểm. [Hướng dẫn](HUONG_DAN_SU_DUNG.md#phiếu-tô-ô-cho-bài-giấy)
+- Node 268/268, mô phỏng 9 môn 274/274 bước, Django 112/112, Python 457 đạt và 1 bỏ qua. Chrome kiểm tra bản in, đọc ảnh, chấm tạm, camera giả lập và trình chiếu từ ngân hàng. Cần thử bản in với camera thực tế trước khi lấy điểm. Bản cục bộ chờ phát hành.
+
+## 30/11/2026 — Phân tích sau ca và luyện theo YCCĐ, Giai đoạn 3
+
+- Bản Pages phân tích điểm tương đối, tỷ lệ đủ điểm, chênh lệch giữa hai nhóm và phương án nhiễu. Gợi ý trong đồ thị tri thức và tùy chọn sinh đề ưu tiên câu đã kiểm chứng đúng phiên bản. Giáo viên quyết định đưa câu có chỉ báo bất thường về trạng thái Cần sửa lại.
+- Xuất Word theo ca hoặc lớp đã nhập, gồm tỷ lệ đạt theo từng YCCĐ và mã LMS cần hỗ trợ. Ngưỡng mặc định là 70% số điểm của YCCĐ, có thể điều chỉnh trong báo cáo.
+- Xuất bộ luyện theo nhóm hoặc theo mã LMS đang chọn, ưu tiên các YCCĐ cần hỗ trợ và dùng câu đã duyệt khác đề đã khóa. Tệp bộ luyện chỉ chứa nội dung câu và hướng dẫn chấm. [Cách dùng sau ca](CAU_NOI_AHS_LMS.md#phân-tích-và-luyện-lại-sau-ca)
+- Kiểm thử cục bộ bằng dữ liệu minh họa: Node 261/261, mô phỏng 9 môn 274/274 bước, Python 457 đạt và 1 bỏ qua, Django 112/112. Chrome kiểm tra nhập kết quả theo lớp, tải Word, xuất bộ luyện nhóm và cá nhân, xem phương án nhiễu và chuyển trạng thái câu. Chờ nghiệm thu và phát hành.
+
+## 30/11/2026 — Phát hành cầu nối ExamMatrix và AHS-LMS
+
+- ExamMatrix `6b281c6` và AHS-LMS `25b61d0` đã lên GitHub Pages. Đã đối chiếu tệp đang phục vụ và đọc lại Firestore Rules đang áp dụng. [Biên bản kiểm thử và phát hành](../acceptance/2026-11-30-giai-doan-2/BIEN_BAN.md)
+
 ## 30/11/2026 — Cầu nối ExamMatrix và AHS-LMS, Giai đoạn 2
 
 - Bản Pages thêm **Kết nối AHS-LMS** trong Đề đã lưu. Gói đề bảo toàn mã câu, nội dung, thứ tự hoán vị, điểm và quy tắc chấm của từng mã đã khóa.

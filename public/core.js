@@ -160,12 +160,12 @@ function distributeCounts(cells,total){
     const validOutcomes=r=>r.outcomes===undefined||(Array.isArray(r.outcomes)&&r.outcomes.every(o=>typeof o==='string'&&(context.lessons||[]).some(l=>l.lesson_code===r.lesson_code&&(l.outcomes||[]).includes(o))));
     const blueprint=(Array.isArray(v.blueprint)?v.blueprint:[]).slice(0,500).filter(r=>r&&lessonCodes.has(r.lesson_code)&&['MC','SHORT','ES'].includes(r.type)&&['Biết','Hiểu','Vận dụng','Vận dụng cao'].includes(r.level)&&Number.isInteger(r.count)&&r.count>0&&r.count<=10000&&number(r.points_per_question,.001,100,null)!==null&&validOutcomes(r)).map(r=>({lesson_code:r.lesson_code,type:r.type,level:r.level,count:r.count,points_per_question:r.points_per_question,...(r.outcomes===undefined?{}:{outcomes:[...new Set(r.outcomes)]})}));
     const set_counts={};if(v.set_counts&&typeof v.set_counts==='object'&&!Array.isArray(v.set_counts))Object.entries(v.set_counts).slice(0,500).forEach(([k,n])=>{if(k.length<=500&&!['__proto__','constructor','prototype'].includes(k)&&Number.isInteger(n)&&n>=0&&n<=10000)set_counts[k]=n;});
-    return {grade,exam_type,title:text(v.title),duration:number(v.duration,1,240,45),seed:text(v.seed,200)||'2026',revision_id:revision(v.revision_id),matrix_id,template_id,blueprint,similarity_percent:number(v.similarity_percent,90,100,90),similarity_mode:v.similarity_mode==='exact'?'exact':'min',set_count:Number.isInteger(v.set_count)?number(v.set_count,1,6,2):2,set_rev:revision(v.set_rev)||'auto',set_counts};
+    return {...(v.prefer_verified===true?{prefer_verified:true}:{}),grade,exam_type,title:text(v.title),duration:number(v.duration,1,240,45),seed:text(v.seed,200)||'2026',revision_id:revision(v.revision_id),matrix_id,template_id,blueprint,similarity_percent:number(v.similarity_percent,90,100,90),similarity_mode:v.similarity_mode==='exact'?'exact':'min',set_count:Number.isInteger(v.set_count)?number(v.set_count,1,6,2):2,set_rev:revision(v.set_rev)||'auto',set_counts};
   }
   function saveExamDraft(storage,scope,draft){
     try{
       const key=examDraftKey(scope);if(!key)return false;
-      const fields=['grade','exam_type','title','duration','seed','revision_id','matrix_id','template_id','similarity_percent','similarity_mode','set_count','set_rev','set_counts'];
+      const fields=['grade','exam_type','title','duration','seed','revision_id','matrix_id','template_id','similarity_percent','similarity_mode','set_count','set_rev','set_counts','prefer_verified'];
       const value=Object.fromEntries(fields.map(k=>[k,draft[k]]));
       value.blueprint=(Array.isArray(draft.blueprint)?draft.blueprint:[]).map(r=>r&&Object.fromEntries(['lesson_code','type','level','count','points_per_question','outcomes'].map(k=>[k,r[k]])));
       value.set_counts=Object.fromEntries(Object.entries(draft.set_counts||{}).slice(0,500).filter(([k,n])=>k.length<=500&&!['__proto__','constructor','prototype'].includes(k)&&Number.isInteger(n)&&n>=0&&n<=10000));

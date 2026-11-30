@@ -127,6 +127,25 @@ class ExistingAppTests(TestCase):
             with self.assertRaises(CommandError):
                 call_command('import_legacy', source=tmp, bank=str(source/'bank.json'), owner='a', apply=True, stdout=StringIO())
 
+    def test_phase_three_and_four_assets_resolve_for_root_and_application(self):
+        names = (
+            'static-ahs-bridge.js', 'static-lms-analytics.js', 'static-lms-report.js',
+            'static-classroom.js', 'static-paper-scan.js', 'static-paper-scan-ui.js',
+            'classroom.css', 'paper-scan.css',
+        )
+        for prefix in ('/', '/app/'):
+            for name in names:
+                with self.subTest(prefix=prefix, name=name):
+                    response = self.client.get(prefix + name + '?v=20261130-p4')
+                    try:
+                        self.assertEqual(response.status_code, 200)
+                        expected_type = 'text/css' if name.endswith('.css') else 'javascript'
+                        self.assertIn(expected_type, response['Content-Type'])
+                    finally:
+                        response.close()
+        for path in ('/app/assessment/legacy_views.py', '/app/not-allowed.js'):
+            self.assertEqual(self.client.get(path).status_code, 404)
+
     def test_private_files_cannot_be_served_as_assets(self):
         for path in ['/bank.json', '/data/exams.json', '/cloud/config/settings.py', '/assets/../bank.json']:
             self.assertEqual(self.client.get(path).status_code, 404)

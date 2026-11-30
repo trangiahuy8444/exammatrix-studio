@@ -133,3 +133,18 @@ test('Không đưa dữ liệu kết quả vào tệp đề JSON dùng để chi
     assert.ok(JSON.parse(json).questions.length);
   }
 });
+
+test('Tổng hợp lựa chọn gắn với toàn bộ học sinh của mã đề, dữ liệu thêm từng phần không giữ tổng cũ', async () => {
+  const root = await locked('EX');
+  const rows = ['0001','0002','0003','0004','0005'].map(id=>row(id));
+  const counts = [{ variantId:'EX', questions:[{questionId:'Q1',counts:[0,5,0,0],blank:0}] }];
+  const first = await bridge.importResults(root,[root],input(rows,{optionTotals:counts}),options);
+  assert.deepEqual(first.exams[0].lms_results[0].optionTotals,counts[0].questions);
+  const again = await bridge.importResults(first.exams[0],first.exams,input(rows,{optionTotals:counts}),options);
+  assert.equal(again.changed,false);
+  const second = await bridge.importResults(first.exams[0],first.exams,input([row('0006')]),options);
+  assert.equal(second.exams[0].lms_results[0].optionTotals,undefined);
+  await assert.rejects(bridge.importResults(root,[root],input(rows,{
+    optionTotals:[{variantId:'EX',questions:[{questionId:'Q1',counts:[0,9,0,0],blank:0}]}]
+  }),options),/không khớp số bài/);
+});

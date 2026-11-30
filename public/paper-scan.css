@@ -1,0 +1,16 @@
+#paper-scan-dialog { width: min(66rem, calc(100vw - 2rem)); }
+#paper-scan-dialog .actions { align-items: center; gap: .75rem; }
+#paper-scan-dialog .paper-camera[hidden],
+#paper-scan-dialog canvas[hidden] { display: none; }
+#paper-scan-dialog .paper-camera { max-width: 44rem; margin-block: 1rem; }
+#paper-scan-dialog video,
+#paper-scan-dialog canvas { display: block; width: 100%; border: 1px solid #cbd5e1; border-radius: .5rem; }
+#paper-scan-dialog .paper-work { display: grid; gap: 1rem; }
+#paper-scan-dialog .paper-work:has(canvas:not([hidden])) { grid-template-columns: 1fr 1fr; }
+#paper-scan-dialog .paper-work h3 { margin-top: 0; }
+#paper-scan-dialog .paper-work .table-wrap { max-height: 27rem; overflow: auto; margin-bottom: .75rem; }
+#paper-scan-dialog [data-paper="message"],
+#paper-scan-dialog [data-paper="score-result"] { color: #124269; font-weight: 650; }
+@media (max-width: 760px) {
+  #paper-scan-dialog .paper-work:has(canvas:not([hidden])) { grid-template-columns: 1fr; }
+}

@@ -5,6 +5,8 @@
 
 ## 1. Mục tiêu
 
+**30/11/2026 — Giai đoạn 4:** giáo viên yêu cầu tiếp tục hạng mục kế tiếp của kế hoạch. Bổ sung phiếu tô ô trên ExamMatrix hỗ trợ lớp làm bài giấy và trình chiếu câu đã duyệt để củng cố. [Kế hoạch nâng cấp](KE_HOACH_NANG_CAP_THEO_NGAN_HANG_DE_360.md#giai-đoạn-4--tùy-chọn-làm-khi-có-nhu-cầu-thật)
+
 **Chốt 30/11/2026 — Giai đoạn 2:** giáo viên yêu cầu nối với AHS-LMS để học sinh làm bài ở đó. Hai ứng dụng trao đổi bằng tệp JSON do giáo viên thao tác. Bản đầu dùng ca làm bài có giờ cho khối 8–10. Kết quả nối lại với đề đã khóa bằng mã LMS và mã câu hỏi. Xem [quy trình cầu nối](CAU_NOI_AHS_LMS.md).
 
 **Chốt 19/11/2026 — danh mục năng lực theo môn:** giáo viên đồng ý bổ sung nạp Excel/CSV hoặc dán bảng Word/Excel, xem trước và kiểm lỗi, lưu riêng theo môn và áp dụng vào bản nháp. Ma trận giữ snapshot danh mục đã dùng; cập nhật thư viện không đổi hồ sơ đã khóa. Nội dung mã lấy từ tài liệu giáo viên cung cấp, không suy diễn mã chuẩn Vật lí.

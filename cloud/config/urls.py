@@ -1,3 +1,5 @@
+import re
+
 from django.contrib import admin
 from django.http import JsonResponse
 from django.urls import path, re_path
@@ -5,6 +7,8 @@ from django.contrib.auth.views import LogoutView, PasswordChangeView, PasswordCh
 from accounts.views import signup, TeacherLoginView
 from workspace import views
 from assessment import legacy_views
+
+source_asset_names = '|'.join(re.escape(name) for name in sorted(legacy_views.SOURCE_ASSETS))
 
 urlpatterns = [
     path('healthz', lambda request: JsonResponse({'status': 'ok'})), path('admin/', admin.site.urls),
@@ -21,5 +25,5 @@ urlpatterns = [
     path('api/<str:kind>/<uuid:pk>/restore/', views.restore_record),
     path('app/', legacy_views.application, name='assessment_app'),
     path('api/<path:route>', legacy_views.original_api),
-    re_path(r'^(?P<asset>(?:app\.js|core\.js|matrices\.js|curricula\.js|styles\.css|matrices\.css|theme\.css|assets/.+))$', legacy_views.source_asset),
+    re_path(rf'^(?:app/)?(?P<asset>(?:{source_asset_names}|assets/.+))$', legacy_views.source_asset),
 ]

@@ -22,6 +22,44 @@ from .context import selected_course, course_context
 from workspace.models import Curriculum
 
 PUBLIC = APP_DIR/'public'
+SOURCE_ASSETS = frozenset({
+    'app.js',
+    'assessment-plan-model.js',
+    'classroom.css',
+    'cloud-storage-v2.js',
+    'competency-catalog-ui.js',
+    'competency-catalog.js',
+    'core.js',
+    'curricula.js',
+    'exam-comparison.js',
+    'firebase-bridge.js',
+    'firebase-config.js',
+    'google-drive-config.js',
+    'google-drive-storage.js',
+    'knowledge-graph.js',
+    'knowledge-rules.js',
+    'knowledge-ui.js',
+    'matrices.css',
+    'matrices.js',
+    'onboarding.css',
+    'onboarding.js',
+    'paper-scan.css',
+    'static-ahs-bridge.js',
+    'static-api.js',
+    'static-classroom.js',
+    'static-download.js',
+    'static-exam-engine.js',
+    'static-exam-export.js',
+    'static-exam-workflow.js',
+    'static-lms-analytics.js',
+    'static-lms-report.js',
+    'static-paper-scan-ui.js',
+    'static-paper-scan.js',
+    'static-workspace-backup.js',
+    'styles.css',
+    'table-file-helper.js',
+    'theme.css',
+})
 
 
 @never_cache
@@ -68,7 +106,7 @@ def application(request):
 
 @require_http_methods(['GET'])
 def source_asset(request, asset):
-    if asset not in {'app.js', 'core.js', 'matrices.js', 'curricula.js', 'styles.css', 'matrices.css', 'theme.css'}:
+    if asset not in SOURCE_ASSETS:
         # Assets are limited to the exact bundled image files; no user uploads.
         if not asset.startswith('assets/') or Path(asset).suffix.lower() not in {'.png', '.jpg', '.jpeg', '.svg'}:
             raise Http404()

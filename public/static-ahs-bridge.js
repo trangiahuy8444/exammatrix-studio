@@ -192,6 +192,27 @@
       group.results.push(studentResult(row, group.questions));
     }
 
+    const summaries = new Map();
+    if (payload.optionTotals !== undefined) {
+      if (!Array.isArray(payload.optionTotals) || payload.optionTotals.length > MAX_VARIANTS) fail('Thống kê phương án không đúng định dạng.');
+      for (const summary of payload.optionTotals) {
+        const group = touched.get(summary?.variantId);
+        if (!group || group.results.length < 5 || summaries.has(summary.variantId) || !Array.isArray(summary.questions) ||
+            summary.questions.length > group.questions.size) fail('Thống kê phương án không khớp mã đề.');
+        const seen = new Set();
+        const totals = summary.questions.map(entry => {
+          const item = group.questions.get(entry?.questionId);
+          const counts = entry?.counts;
+          if (!item || item.q.type !== 'MC' || seen.has(entry.questionId) || !Array.isArray(counts) || counts.length !== 4 ||
+              !counts.concat(entry.blank).every(n => Number.isSafeInteger(n) && n >= 0) ||
+              counts.reduce((sum,n)=>sum+n,entry.blank) !== group.results.length) fail('Số lượt chọn phương án không khớp số bài.');
+          seen.add(entry.questionId);
+          return {questionId:entry.questionId,counts:[...counts],blank:entry.blank};
+        });
+        if (totals.length) summaries.set(summary.variantId,totals.sort((a,b)=>a.questionId.localeCompare(b.questionId)));
+      }
+    }
+
     const replacements = new Map();
     for (const record of family) {
       const group = touched.get(record.id);
@@ -203,9 +224,12 @@
       const rows = new Map((prior?.students || []).filter(row => !studentIds.has(row.studentId)).map(row => [row.studentId, row]));
       for (const row of group?.results || []) rows.set(row.studentId, row);
       const students = [...rows.values()].sort((a,b) => a.studentId.localeCompare(b.studentId, 'vi', { numeric:true }));
-      if (JSON.stringify(students) === JSON.stringify(prior?.students)) continue;
+      const sameScores = JSON.stringify(students) === JSON.stringify(prior?.students);
+      const fullSummary = group?.results.length === students.length ? summaries.get(record.id) : undefined;
+      const optionTotals = fullSummary || (sameScores ? prior?.optionTotals : undefined);
+      if (sameScores && JSON.stringify(optionTotals) === JSON.stringify(prior?.optionTotals)) continue;
       const nextSessions = sessions.filter(session => session.sessionId !== sessionId);
-      if (students.length) nextSessions.push({ sessionId, students });
+      if (students.length) nextSessions.push({ sessionId, students, ...(optionTotals ? {optionTotals} : {}) });
       const replacement = { ...record, lms_results:nextSessions };
       if (bytesOf(replacement) > EXAM_DOCUMENT_LIMIT) {
         fail('Kết quả vượt dung lượng lưu trữ của mã đề này. Hãy giữ tệp kết quả gốc từ AHS-LMS.');
@@ -216,5 +240,5 @@
       changed:replacements.size > 0, studentCount:studentIds.size, sessionId };
   }
 
-  return Object.freeze({ createExamTransfer, importResults, isLocked, sameFamily, selectVariants, isFullCredit, RESULT_FILE_LIMIT });
+  return Object.freeze({ createExamTransfer, importResults, isLocked, sameFamily, selectVariants, isFullCredit, scoringOf, RESULT_FILE_LIMIT });
 });

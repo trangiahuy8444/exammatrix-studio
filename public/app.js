@@ -2258,7 +2258,20 @@ function renderBank(){
 function lessonFilterOptions(){const f=store.filters;const unique=new Map(instructionalLessons(f.grade,undefined,{includeElective:true}).map(l=>[l.lesson_code,l]));return opt('','Tất cả bài',!f.lesson)+[...unique.values()].map(l=>opt(l.lesson_code,lessonOptionLabel(l),f.lesson===l.lesson_code)).join('');}
 function renderBankList(){
  const result=filtered(),size=15,pages=Math.max(1,Math.ceil(result.length/size));store.page=Math.min(store.page,pages);const slice=result.slice((store.page-1)*size,store.page*size);
- $('#bank-toolbar').innerHTML=`<div class="list-toolbar"><span><strong>${result.length}</strong> câu khớp bộ lọc</span><div class="actions"><button id="select-filter" class="quiet">Chọn tất cả câu đang lọc</button><button id="reset-filter" class="quiet">Đặt lại bộ lọc</button></div></div>`;
+ $('#bank-toolbar').innerHTML=`<div class="list-toolbar"><span><strong>${result.length}</strong> câu khớp bộ lọc</span><div class="actions"><button type="button" id="bank-classroom">Trình chiếu câu hỏi</button><button id="select-filter" class="quiet">Chọn tất cả câu đang lọc</button><button id="reset-filter" class="quiet">Đặt lại bộ lọc</button></div></div>`;
+ $('#bank-classroom').onclick=()=>{
+  const scope=subject(), selected=questions().filter(q=>store.selected.has(q.id));
+  const ready=window.FirebaseClient?.canHandle('/api/state');
+  const uid=window.FirebaseState?.user?.uid;
+  const canViewAnswers=store.canViewAnswers===true;
+  if(ready&&(!uid||!window.FirebaseState?.workspaceReady))return notify('Hãy đăng nhập và chờ tải ngân hàng câu hỏi.',true);
+  const opened=window.BankClassroom?.open(selected.length?selected:result,{
+   canViewAnswers,renderRich:C.questionTextHtml,afterRender:renderLatex,
+   isCurrent:()=>subject()===scope&&(store.canViewAnswers===true)===canViewAnswers&&
+     (!ready||(window.FirebaseState?.user?.uid===uid&&window.FirebaseState.workspaceReady))
+  });
+  if(!opened)notify('Chọn hoặc lọc ít nhất một câu đã duyệt để trình chiếu.',true);
+ };
  $('#bank-list').innerHTML=slice.length?slice.map(q=>`<article class="q-card"><input type="checkbox" aria-label="Chọn câu hỏi" data-check="${esc(q.id)}"${store.selected.has(q.id)?' checked':''}><div class="q-card-body"><button class="q-open" data-detail="${esc(q.id)}"><span class="q-meta"><span class="badge">Khối ${q.grade} · ${esc(q.lesson_code)}</span><span class="badge">${esc(typeNames[q.type]||q.type)} · ${esc(q.level)}</span>${q.competency ? `<span class="badge" style="background:#fef3c7;color:#92400e;font-weight:700">NL: ${esc(q.competency)}</span>` : ''}${badge(q)}${questionSectionBadge(q)}${isTechId(q.id)?'':`<span class="q-id">${esc(q.id)}</span>`}</span><div class="q-text">${esc(q.question)}</div><div class="small muted" style="margin-top:4px">🎯 <em>YCCĐ:</em> ${esc(q.learning_outcome || 'Chưa gắn YCCĐ')}${q.competency ? ` · <strong style="color:#854d0e">NL: ${esc(q.competency)}</strong>` : ' · <span class="muted">(Chưa gắn NL)</span>'} · ${createdMeta(q)}</div></button><div class="q-row-actions"><button type="button" class="export-link" data-detail="${esc(q.id)}">Xem</button><button type="button" class="export-link" data-edit="${esc(q.id)}">Sửa</button><button type="button" class="export-link" data-dup-q="${esc(q.id)}">Nhân bản</button>${q.review_status==='archived'?`<button type="button" class="export-link" data-restore-q="${esc(q.id)}">Khôi phục</button>`:`<button type="button" class="export-link" data-archive="${esc(q.id)}">Lưu trữ</button>`}<button type="button" class="export-link danger" data-del-q="${esc(q.id)}">Xóa</button></div></div></article>`).join(''):empty('Không có câu phù hợp','Thử đổi bài, mức độ hoặc từ khóa tìm kiếm.');
  $('#bank-pagination').innerHTML=`<div class="pagination"><button id="prev-page"${store.page<=1?' disabled':''}>← Trước</button><span>Trang ${store.page} / ${pages}</span><button id="next-page"${store.page>=pages?' disabled':''}>Sau →</button></div>`;
  $('#select-filter').onclick=()=>{result.filter(q=>q.review_status!=='archived').forEach(q=>store.selected.add(q.id));renderBankList();};$('#reset-filter').onclick=()=>{store.filters={grade:'',lesson:'',type:'',level:'',section:'',status:'active',search:'',competency:''};store.page=1;renderBank();};$('#prev-page').onclick=()=>{store.page--;renderBankList();};$('#next-page').onclick=()=>{store.page++;renderBankList();};
@@ -5827,6 +5840,84 @@ function ahsBridgeButton(exam){
  return `<button type="button" class="button" data-open-ahs-bridge="${esc(exam.id)}">Kết nối AHS-LMS</button>`;
 }
 
+function lmsSessionLabel(id){
+ const scope=/:class:(\d{1,2})-(\d{1,3})$/.exec(id);
+ return scope?`Lớp ${scope[1]}/${scope[2]}`:id;
+}
+
+function renderLmsAnalysis(host,exam,sessionId,studentId){
+ const analytics=window.BankLmsAnalytics;
+ if(!host||!analytics)return;
+ const original=store.exams.filter(item=>window.BankAhsBridge.sameFamily(exam,item,subject()));
+ const threshold=Number(host.dataset.threshold||70)/100;
+ const report=analytics.analyzeSession(exam,original,sessionId,{threshold});
+ const pct=v=>v===null?'Chưa đủ căn cứ':new Intl.NumberFormat('vi-VN',{style:'percent',maximumFractionDigits:1}).format(v);
+ const current=new Map(questions().map(q=>[q.id,q]));
+ host.innerHTML=`<h3>Phân tích kết quả · ${esc(lmsSessionLabel(sessionId))}</h3>
+  <div class="actions">
+   <label for="lms-threshold">Ngưỡng đạt YCCĐ (%)</label>
+   <input type="number" min="0" max="100" step="1" id="lms-threshold" value="${threshold*100}" style="width:6rem">
+   <button type="button" data-lms-export="word"${report.outcomes.length?'':' disabled'}>Tải báo cáo YCCĐ (.docx)</button>
+   <button type="button" data-lms-export="cohort">Tạo bộ luyện cho nhóm</button>
+   <button type="button" data-lms-export="student"${studentId?'':' disabled'}>Tạo bộ luyện cho mã đang chọn</button>
+  </div>
+  <p class="muted">Tính theo ${report.totalStudents} bài của ca đã nhập. Ngưỡng đạt dùng để chọn nội dung hỗ trợ. Chỉ báo phân biệt dựa trên điểm phần còn lại của đề và chỉ hiện khi đủ mẫu để tách hai nhóm.</p>
+  <p data-lms-message role="status"></p>
+  <details open><summary><strong>Kết quả theo YCCĐ</strong></summary>
+   <div class="table-wrap"><table><thead><tr><th scope="col">YCCĐ</th><th scope="col">Đạt / đã đánh giá</th><th scope="col">Mã cần hỗ trợ</th></tr></thead>
+   <tbody>${report.outcomes.map(row=>`<tr><td>${esc(row.label)}</td><td>${row.met} / ${row.assessed}</td>
+   <td>${row.needsSupport.length?`<details><summary>${row.needsSupport.length} mã</summary>${esc(row.needsSupport.join(', '))}</details>`:'0'}</td></tr>`).join('')||'<tr><td colspan="3">Chưa có câu gắn YCCĐ trong ca này.</td></tr>'}</tbody></table></div>
+   ${report.unmapped?`<p class="muted">${report.unmapped} câu thiếu YCCĐ trong bản đề đã khóa.</p>`:''}
+  </details>
+  <details><summary><strong>Chỉ số từng câu</strong></summary>
+   <div class="table-wrap"><table><thead><tr><th scope="col">Câu / mức độ</th><th scope="col">Đạt tối đa</th><th scope="col">Điểm tương đối</th><th scope="col">Phân biệt</th><th scope="col">Phương án nhiễu</th><th scope="col">Rà soát</th></tr></thead>
+   <tbody>${report.items.map((row,index)=>{
+    const q=current.get(row.id);
+    const flagged=row.flag && q?.review_status==='approved' && analytics.fingerprint(q)===row.sourceFingerprint;
+    const stats=row.distractors;
+    const unused=stats?.counts.map((v,i)=>v===0&&i!==stats.correctIndex?row.options[i]:'').filter(Boolean)||[];
+    return `<tr><td><strong>${esc(row.id)}</strong> · ${esc(row.level||'')}<br><small>${esc(String(row.question||'').slice(0,120))}</small></td>
+     <td>${pct(row.fullRate)} · ${row.n} bài</td><td>${pct(row.scoreRate)}</td><td>${pct(row.discrimination)}</td>
+     <td>${stats?(unused.length?`Không ai chọn ${unused.map(value=>`“${esc(value)}”`).join(', ')}`:'Đã có lượt chọn cho mỗi phương án nhiễu'):'Chưa có thống kê lượt chọn'}</td>
+     <td>${esc(row.flag)}${flagged?` <button type="button" data-lms-review="${index}">Đánh dấu cần sửa</button>`:''}</td></tr>`;
+   }).join('')}</tbody></table></div>
+  </details>`;
+ const msg=host.querySelector('[data-lms-message]');
+ host.querySelector('#lms-threshold').onchange=event=>{
+  if(!event.target.value||!event.target.checkValidity()){event.target.reportValidity();return;}
+  host.dataset.threshold=event.target.value;
+  renderLmsAnalysis(host,exam,sessionId,studentId);
+ };
+ host.querySelectorAll('[data-lms-export]').forEach(button=>button.onclick=()=>{
+  try{
+   const kind=button.dataset.lmsExport;
+   if(kind==='word'){
+    if(!window.BankLmsReport)throw Error('Chưa nạp bộ xuất Word. Hãy tải lại trang.');
+    saveStaticFile(window.BankLmsReport.createDownload(report));
+    msg.textContent='Đã tạo báo cáo Word.';
+    return;
+   }
+   const target=kind==='student'?studentId:'';
+   const weak=report.outcomes.filter(row=>target?row.needsSupport.includes(target):row.needsSupport.length>0).length;
+   if(!weak)throw Error('Chưa có YCCĐ cần luyện lại theo ngưỡng đang chọn.');
+   const deck=analytics.createPractice(exam,store.exams,questions(),report,target);
+   if(!deck.questions.length)throw Error('Chưa tìm thấy câu đã duyệt khác đề khóa để luyện các YCCĐ còn yếu.');
+   saveStaticFile({bytes:new TextEncoder().encode(JSON.stringify(deck,null,2)),mime:'application/json',filename:'Bo_cau_luyen_AHS_LMS.json'});
+   msg.textContent=`Đã tải bộ luyện cho ${deck.questions.length}/${weak} YCCĐ cần hỗ trợ để nạp vào AHS-LMS. Bộ luyện dùng tối đa 20 câu đã duyệt.`;
+  }catch(error){msg.textContent=error.message;}
+ });
+ host.querySelectorAll('[data-lms-review]').forEach(button=>button.onclick=async()=>{
+  const row=report.items[Number(button.dataset.lmsReview)];
+  const uid=window.FirebaseState?.user?.uid;
+  if(!(await uiConfirm(row.flag+'. Đưa câu này về trạng thái Cần sửa lại?',{title:'Rà soát câu hỏi',confirmText:'Đánh dấu cần sửa'})))return;
+  if(!host.isConnected||!host.closest('dialog')?.open||!uid||uid!==window.FirebaseState?.user?.uid)return;
+  const same=questions().find(q=>q.id===row.id);
+  if(same?.review_status!=='approved'||analytics.fingerprint(same)!==row.sourceFingerprint)return notify('Câu hỏi đã thay đổi. Hãy mở lại báo cáo.',true);
+  const ok=await mutate('/api/questions/review',{id:row.id,action:'return',reason:'Phân tích AHS-LMS: '+row.flag});
+  if(ok)renderLmsAnalysis(host,exam,sessionId,studentId);
+ });
+}
+
 function renderAhsResults(container, exam){
  const bridge=window.BankAhsBridge;
  const sessions=new Map();
@@ -5841,12 +5932,13 @@ function renderAhsResults(container, exam){
   return;
  }
  container.innerHTML=`<h3>Kết quả theo câu</h3><div class="form-grid">
-   <div class="field"${sessions.size===1?' hidden':''}><label for="ahs-result-session">Ca làm bài</label><select id="ahs-result-session">${[...sessions.keys()].map(id=>opt(id,id)).join('')}</select></div>
+   <div class="field"${sessions.size===1?' hidden':''}><label for="ahs-result-session">Ca làm bài</label><select id="ahs-result-session">${[...sessions.keys()].map(id=>opt(id,lmsSessionLabel(id))).join('')}</select></div>
    <div class="field span2"><label for="ahs-result-student">Mã học sinh</label><select id="ahs-result-student"></select></div>
-  </div><div id="ahs-result-detail" aria-live="polite"></div>`;
+  </div><div id="ahs-result-detail" aria-live="polite"></div><section id="ahs-analysis"></section>`;
  const sessionSelect=container.querySelector('#ahs-result-session');
  const studentSelect=container.querySelector('#ahs-result-student');
  const detail=container.querySelector('#ahs-result-detail');
+ const analysis=container.querySelector('#ahs-analysis');
  function showStudent(){
   const students=sessions.get(sessionSelect.value);
   const attempt=students.find(row=>row.studentId===studentSelect.value);
@@ -5861,6 +5953,7 @@ function renderAhsResults(container, exam){
      const score=`${fmtPts(earned)} / ${fmtPts(max)}`;
      return `<tr><td>${esc(label)}</td><td>${esc(q.id)}</td><td>${esc(score)}</td><td>${bridge.isFullCredit(earned,max)?'Đạt tối đa':earned>0?'Đạt một phần':'Chưa đạt'}</td></tr>`;
     }).join('')}</tbody></table></div>`;
+  renderLmsAnalysis(analysis,exam,sessionSelect.value,studentSelect.value);
  }
  function showSession(){
   const students=sessions.get(sessionSelect.value).slice().sort((a,b)=>a.studentId.localeCompare(b.studentId,'vi',{numeric:true}));
@@ -5937,14 +6030,34 @@ $('#ahs-bridge-dialog')?.addEventListener('close',event=>{
 });
 window.addEventListener('exammatrix:workspace-ready',event=>{
  const dialog=$('#ahs-bridge-dialog');
- if(event.detail?.ready===false&&dialog?.open)dialog.close();
+ if(event.detail?.ready===false){
+  if(dialog?.open)dialog.close();
+  window.BankClassroom?.close();
+  if($('#paper-scan-dialog')?.open)window.BankPaperScanUI?.close();
+ }
 });
+
+async function openPaperScan(id){
+ const exam=currentExams().find(record=>record.id===id);
+ const state=window.FirebaseState, uid=state?.user?.uid, scope=subject();
+ const isCurrent=()=>store.canViewAnswers===true&&uid&&uid===window.FirebaseState?.user?.uid&&
+   window.FirebaseState.workspaceReady&&subject()===scope;
+ if(!exam||!isCurrent())return;
+ try{
+  if(await window.BankStaticWorkflow.contentHash(exam)!==exam.approved_hash)throw Error('Nội dung mã đề đã thay đổi sau khi khóa.');
+  if(!isCurrent())return;
+  const form=window.BankPaperScan.makeForm(exam);
+  window.BankPaperScanUI.open(form,window.BankAhsBridge.scoringOf(exam),{isCurrent});
+ }catch(error){if(isCurrent())notify(error.message,true);}
+}
 
 function examLinks(r){
  const base='/api/exams/'+encodeURIComponent(r.id)+'/export',ans=store.canViewAnswers!==false,editable=C.examEditable(r);
  return examLifecycle(r)+`<div class="card-actions">`+
   `<button type="button" class="export-link primary" data-view-exam="${esc(r.id)}" data-mode="student">👁 Xem toàn bộ đề</button>`+
   ahsBridgeButton(r)+
+  (ans&&window.FirebaseClient?.canHandle('/api/state')&&window.BankAhsBridge?.isLocked(r)&&r.questions?.some(q=>q.type==='MC'||q.type==='YN')?
+    `<button type="button" class="button" data-open-paper-scan="${esc(r.id)}">Phiếu tô ô</button>`:'')+
   (!r.revision_id&&editable?`<button type="button" class="button" data-create-rev-from-exam="${esc(r.id)}" style="background:#166534;color:#fff;border-color:#166534;font-weight:700">📝 Tạo đề cương từ đề này</button>`:'')+
   `<button type="button" class="button" data-export-spec-to-matrix="${esc(r.id)}" style="background:#0267B1;color:#fff;border-color:#0267B1;font-weight:700">📋 Trích xuất sang Bảng 2 Đặc tả</button>`+
   `<button type="button" class="button" data-open-custom-export="${esc(r.id)}" style="background:#0267B1;color:#fff;border-color:#0267B1;font-weight:700">⚙️ Tùy biến xuất hồ sơ</button>`+
@@ -6146,6 +6259,7 @@ function renderExams(){
   `<div class="card exam-step-card"><div class="exam-step-head"><span class="exam-step-num">2</span><div><h2>Kiểm tra ngân hàng câu hỏi</h2><p>Đối chiếu số câu khả dụng theo từng bài học, dạng câu và mức độ của ma trận.</p></div></div>`+
    readinessHtml+
    flexBoxHtml+
+   `<label class="inline-check"><input type="checkbox" id="prefer-verified-lms"${d.prefer_verified?' checked':''}> Ưu tiên câu đã có kết quả kiểm chứng từ đề trước</label>`+
    `<details${(!d.matrix_id||missingItems.length>0||summary.points!==10)?' open':''} style="margin-top:10px"><summary style="cursor:pointer;font-weight:600;color:var(--blue)">📊 Xem bảng chi tiết phân bố (${summary.count} câu · ${summary.points} điểm)</summary>`+
     `<div style="margin-top:12px">`+
      (t?`<details class="callout ${t.unsupported?'warning':''}"${t.unsupported?' open':''}><summary><strong>${t.unsupported?'Ma trận chưa đủ điều kiện tạo đề':'Căn cứ và lưu ý của ma trận nguồn'}</strong></summary><p class="source-note">${esc(t.source_notes||'')}</p><p class="small">Nguồn: ${esc((t.source_file||'').split('/').pop())}</p></details>`:'')+
@@ -6263,6 +6377,7 @@ function renderExams(){
  if($('#exam-period'))$('#exam-period').onchange=()=>{readExamInputs();d.exam_type=$('#exam-period').value;if(d.exam_type==='TX'&&Number(d.duration)===45)d.duration=15;else if(d.exam_type!=='TX'&&Number(d.duration)===15)d.duration=45;d.flexible_mode=false;d.flexible_mode_user_set=false;d.set_counts={};d.title='';chooseExamTemplate();if(d.exam_type!=='TX'){const coreAvail=instructionalLessons(d.grade,undefined,{includeElective:false});const fallbackCode=coreAvail[0]?.lesson_code||'';d.blueprint=(d.blueprint||[]).map(row=>{const matched=lessons(d.grade).find(l=>l.lesson_code===row.lesson_code);return matched&&normalizePpctSection(matched)==='elective_topic'?{...row,lesson_code:fallbackCode}:row;});}renderExams();};
  if($('#exam-template'))$('#exam-template').onchange=()=>{readExamInputs();const v=$('#exam-template').value;d.matrix_id=v.startsWith('mx:')?v.slice(3):'';d.template_id=d.matrix_id?'':v;d.flexible_mode=false;d.flexible_mode_user_set=false;if(!d.template_id&&!d.matrix_id&&!d.blueprint.length){const avail=instructionalLessons(d.grade,undefined,{includeElective:d.exam_type==='TX'});d.blueprint=[{lesson_code:avail[0]?.lesson_code||'',type:'MC',level:'Biết',count:10,points_per_question:1}];}renderExams();};
  if($('#exam-revision'))$('#exam-revision').onchange=()=>{readExamInputs();d.revision_id=$('#exam-revision').value;const rev=store.revisions.find(r=>r.id===d.revision_id);if(rev&&rev.similarity_target_percent!=null){d.similarity_percent=Math.max(0,Math.min(100,Number(rev.similarity_target_percent)));renderExams();return;}updateGenerationState();};
+ if($('#prefer-verified-lms'))$('#prefer-verified-lms').onchange=e=>{d.prefer_verified=e.target.checked;saveBrowserExamDraft();};
  if($('#exam-flexible-mode'))$('#exam-flexible-mode').onchange=e=>{d.flexible_mode=e.target.checked;d.flexible_mode_user_set=true;renderExams();};
  const simRange=$('#exam-sim-pct');const simNum=$('#exam-sim-pct-num');
  const applyExamSim=v=>{
@@ -6448,7 +6563,7 @@ function bindExamSetCard(){if(!$('#exam-set-card'))return;const d=examSetDefault
  if($('#generate-set'))$('#generate-set').disabled=store.busy||Boolean(p.length);
  if($('#set-warning')){$('#set-warning').hidden=!p.length;$('#set-warning').textContent=p.join('\n');}
  if($('#generate-set'))$('#generate-set').onclick=generateExamSet;}
-async function generateExamSet(){readExamInputs();const d=examSetDefaults(),p=examSetProblems();if(p.length){notify(p.join('\n'),true);return;}const name=d.title.trim()||`${periodNames[d.exam_type]} · ${subject()} ${d.grade}`,cells=setPlan().data.cells;const simPct=Math.max(0,Math.min(100,Math.round(Number(d.similarity_percent??90))));const payload={title:name,grade:Number(d.grade),exam_type:d.exam_type,duration:Number(d.duration),...examSourcePayload(),seed:d.seed,exam_count:Number(d.set_count),scope_week:currentScopeWeek(),similarity_percent:simPct,similarity_mode:d.similarity_mode||'exact',flexible:Boolean(d.flexible_mode||simPct<90),...(d.set_rev==='auto'?{revision_counts:setCounts(cells)}:{revision_id:d.set_rev})};
+async function generateExamSet(){readExamInputs();const d=examSetDefaults(),p=examSetProblems();if(p.length){notify(p.join('\n'),true);return;}const name=d.title.trim()||`${periodNames[d.exam_type]} · ${subject()} ${d.grade}`,cells=setPlan().data.cells;const simPct=Math.max(0,Math.min(100,Math.round(Number(d.similarity_percent??90))));const payload={title:name,grade:Number(d.grade),exam_type:d.exam_type,duration:Number(d.duration),...examSourcePayload(),seed:d.seed,exam_count:Number(d.set_count),scope_week:currentScopeWeek(),similarity_percent:simPct,similarity_mode:d.similarity_mode||'exact',prefer_verified:Boolean(d.prefer_verified),flexible:Boolean(d.flexible_mode||simPct<90),...(d.set_rev==='auto'?{revision_counts:setCounts(cells)}:{revision_id:d.set_rev})};
  await mutate('/api/exams/generate-set',payload,res=>{store.exams=res.exams_all||store.exams;store.revisions=res.revisions||store.revisions;store.activeExamViewId=res.exams?.[0]?.id;store.examSubTab='saved';renderExams();notify(`Đã tạo ${res.exams.length} đề${d.set_rev==='auto'?` và đề cương "${res.revision.title}" (${res.revision_size} câu)`:''}. Mỗi đề để ${res.outside_per_exam} câu ngoài đề cương.`+(res.warnings?.length?'\nLưu ý: '+res.warnings.join(' '):''),Boolean(res.warnings?.length));});}
 function matrixRow(r,i,locked){const d=store.examDraft;const key=`data-row="${i}"`,disabled=locked?' disabled':'';const count=d.flexible_mode?flexCountForCell(d.grade,r.lesson_code,r.type,r.level):questions().filter(q=>q.grade===Number(d.grade)&&q.lesson_code===r.lesson_code&&q.type===r.type&&q.level===r.level&&q.review_status==='approved').length;const optsList=instructionalLessons(d.grade,undefined,{includeElective:d.exam_type==='TX'});const shownOpts=r.lesson_code&&!optsList.some(l=>l.lesson_code===r.lesson_code)?[...optsList,...lessons(d.grade).filter(l=>l.lesson_code===r.lesson_code)]:optsList;const allowedTypes=Number(d.grade)>=10?['MC','SHORT','ES']:['MC','ES'];const typeOpts=allowedTypes.includes(r.type)?allowedTypes:[...allowedTypes,r.type];return `<tr><td><select aria-label="Bài học dòng ${i+1}" ${key} data-key="lesson_code"${disabled}>${shownOpts.map(l=>opt(l.lesson_code,lessonOptionLabel(l),l.lesson_code===r.lesson_code)).join('')}</select></td><td><select aria-label="Dạng câu dòng ${i+1}" ${key} data-key="type"${disabled}>${typeOpts.map(v=>opt(v,examTypeLabel(v),v===r.type)).join('')}</select></td><td><select aria-label="Mức độ dòng ${i+1}" ${key} data-key="level"${disabled}>${C.levelOptions(r.level)}</select></td><td><input aria-label="Số câu dòng ${i+1}" ${key} data-key="count" type="number" min="1" step="1" value="${esc(r.count)}"${disabled}></td><td><input aria-label="Điểm mỗi câu dòng ${i+1}" ${key} data-key="points_per_question" type="number" min="0.01" step="0.01" value="${esc(r.points_per_question)}"${disabled}></td><td><span class="badge${count<r.count?' draft':(d.flexible_mode?' approved':'')}">${count} câu</span></td>${!locked?`<td><button type="button" class="quiet danger" data-remove-row="${i}" aria-label="Bỏ dòng ${i+1}">Bỏ</button></td>`:''}</tr>`;}
 function readExamInputs(){const d=store.examDraft;if(!$('#exam-title'))return;d.title=$('#exam-title').value;d.duration=Number($('#exam-duration').value);d.seed=$('#exam-seed').value;d.revision_id=$('#exam-revision').value;if($('#exam-sim-pct-num'))d.similarity_percent=Number($('#exam-sim-pct-num').value);if($('#exam-sim-mode'))d.similarity_mode=$('#exam-sim-mode').value;}
@@ -6459,7 +6574,7 @@ async function generateExam(event){
  const d=store.examDraft,p=generationProblems();
  if(p.length){notify(p.join('\n'),true);return;}
  const simPct=Math.max(0,Math.min(100,Math.round(Number(d.similarity_percent??90))));
- const payload={title:d.title.trim(),grade:Number(d.grade),exam_type:d.exam_type,duration:Number(d.duration),...examSourcePayload(),revision_id:d.revision_id||null,seed:d.seed,similarity_percent:simPct,similarity_mode:d.similarity_mode||'exact',scope_week:currentScopeWeek(),flexible:Boolean(d.flexible_mode||simPct<90)};
+ const payload={title:d.title.trim(),grade:Number(d.grade),exam_type:d.exam_type,duration:Number(d.duration),...examSourcePayload(),revision_id:d.revision_id||null,seed:d.seed,similarity_percent:simPct,similarity_mode:d.similarity_mode||'exact',scope_week:currentScopeWeek(),prefer_verified:Boolean(d.prefer_verified),flexible:Boolean(d.flexible_mode||simPct<90)};
  if(!payload.title){notify('Nhập tên đề kiểm tra trước khi tạo.',true);return;}
  const genBtn=$('#generate-exam'),origTxt=genBtn?.textContent;
  if(genBtn){genBtn.disabled=true;genBtn.textContent='⏳ Đang tạo đề…';}
@@ -6522,6 +6637,7 @@ document.addEventListener('click',event=>{
  const openCustomBankExport=event.target.closest('[data-open-custom-bank-export]');if(openCustomBankExport){openCustomBankExportDialog();return;}
  const compareExam=event.target.closest('[data-compare-exam]');if(compareExam){openExamComparison(compareExam.dataset.compareExam);return;}
  const ahs=event.target.closest('[data-open-ahs-bridge]');if(ahs){openAhsBridge(ahs.dataset.openAhsBridge);return;}
+ const paper=event.target.closest('[data-open-paper-scan]');if(paper){openPaperScan(paper.dataset.openPaperScan);return;}
  const viewExam=event.target.closest('[data-view-exam]');if(viewExam){const ex=store.exams.find(r=>r.id===viewExam.dataset.viewExam);if(ex)openExamViewer(ex,viewExam.dataset.mode||'student');return;}
  const editExam=event.target.closest('[data-edit-exam]');if(editExam){openExamMetaEditor(editExam.dataset.editExam);return;}
  const dupExam=event.target.closest('[data-dup-exam]');if(dupExam){duplicateExam(dupExam.dataset.dupExam);return;}

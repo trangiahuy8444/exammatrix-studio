@@ -212,6 +212,7 @@
    const mkey=engine.questionMatchKey,revKeys=new Set(revQs.map(q=>mkey?mkey(q):q.id));
    const inRev=q=>(mkey?revKeys.has(mkey(q)):(revIds.has(q.id)||(normText(q.question)&&revTexts.has(normText(q.question)))))?1:0;
    const isApp=q=>q.review_status==='approved'?1:0;
+   const rank=opts.verifiedRank||(()=>0);
    const seedStr=String(opts.seed??'');
    const seedKey=q=>String(engine?.jsonDigest?engine.jsonDigest(seedStr+':'+q.id):q.id);
    const pct=Number.isFinite(Number(opts.percent))?Math.max(0,Math.min(100,Number(opts.percent))):90;
@@ -264,7 +265,7 @@
     cell:entry.cell||null,
     pool:[...(entry.candidates||[])].sort((a,b)=>{
      const revCmp=outsideIdxSet.has(idx)?(inRev(a)-inRev(b)):(inRev(b)-inRev(a));
-     return revCmp||(isApp(b)-isApp(a))||seedKey(a).localeCompare(seedKey(b));
+     return revCmp||(isApp(b)-isApp(a))||(rank(b)-rank(a))||seedKey(a).localeCompare(seedKey(b));
     })
    })).sort((a,b)=>a.pool.length-b.pool.length||a.idx-b.idx);
    const usedIds=new Set(),usedTexts=new Set(),chosen=new Array(flexSlots.length);
@@ -1367,7 +1368,7 @@
     const flexSlots=resolveFlexSource(genPayload,p,targetMatrix);
     const rev=genPayload.revision_id?own(find(data.revisions,genPayload.revision_id)):null;
     if(rev&&Number(rev.grade)!==Number(genPayload.grade))fail('Đề cương phải cùng khối, môn và kì kiểm tra.');
-    const pickedQuestions=assignFlexibleSlots(flexSlots,{revision:rev,seed:genPayload.seed,percent:genPayload.similarity_percent??rev?.similarity_target_percent??90,type_targets:genPayload.type_targets||rev?.coverage_targets||null,similarity_mode:genPayload.similarity_mode||'exact'});
+    const pickedQuestions=assignFlexibleSlots(flexSlots,{verifiedRank:p.prefer_verified===true?engine.verifiedQuestionRank(data.exams,{subject,grade:genPayload.grade}):undefined,revision:rev,seed:genPayload.seed,percent:genPayload.similarity_percent??rev?.similarity_target_percent??90,type_targets:genPayload.type_targets||rev?.coverage_targets||null,similarity_mode:genPayload.similarity_mode||'exact'});
     const dup=findRecentDuplicateExam(data.exams,genPayload,targetMatrix,pickedQuestions.map(q=>q.id));
     if(dup)return result({exam:dup,exams:data.exams},false);
     const exam=assembleFlexibleExam({targetMatrix,blueprint:p.blueprint,flexSlots,pickedQuestions,genPayload,rev});
@@ -1425,7 +1426,7 @@
     const setId=id('SET'),exams=[];
     for(let n=0;n<count;n++){
      const examSeed=String(genPayload.seed??'')+':'+n;
-     const pickedQuestions=assignFlexibleSlots(flexSlots,{revision,seed:examSeed,percent:genPayload.similarity_percent??revision?.similarity_target_percent??90,type_targets:genPayload.type_targets||revision?.coverage_targets||null,similarity_mode:genPayload.similarity_mode||'exact'});
+     const pickedQuestions=assignFlexibleSlots(flexSlots,{verifiedRank:p.prefer_verified===true?engine.verifiedQuestionRank(data.exams,{subject,grade:genPayload.grade}):undefined,revision,seed:examSeed,percent:genPayload.similarity_percent??revision?.similarity_target_percent??90,type_targets:genPayload.type_targets||revision?.coverage_targets||null,similarity_mode:genPayload.similarity_mode||'exact'});
      const exam=assembleFlexibleExam({targetMatrix,blueprint:p.blueprint,flexSlots,pickedQuestions,genPayload:{...genPayload,title:genPayload.title.trim()+` — Đề ${n+1}`,exam_code:String(101+n),seed:examSeed},rev:revision});
      exam.exam_set={id:setId,index:n+1,count};
      exams.push(exam);
@@ -1642,9 +1643,9 @@
     if(KG&&Array.isArray(report.cells)){
      const ms=String(matrix.subject_name||subject).normalize('NFC').trim().toLowerCase();
      const pool=bank.filter(q=>q&&q.review_status!=='archived'&&String(q.subject_name||'Tin học').normalize('NFC').trim().toLowerCase()===ms);
-     const graph=KG.buildGraph({bank:{questions:pool,ppct}},{subject:matrix.subject_name||subject});
+     const graph=KG.buildGraph({bank:{questions:pool,ppct},exams:data.exams},{subject:matrix.subject_name||subject});
      for(const c of report.cells){if(!c.shortfall)continue;
-      c.suggestions=KG.suggestForCell(graph,pool,{grade:matrix.grade,lesson_code:c.lesson_code,type:c.kind,level:c.level,learning_outcome:c.any_outcome?'':c.outcome})
+      c.suggestions=KG.suggestForCell(graph,pool,{grade:matrix.grade,lesson_code:c.lesson_code,type:c.kind,level:c.level,learning_outcome:c.any_outcome?'':c.outcome,prefer_verified:true})
        .filter(x=>x.action!=='dung_ngay').slice(0,5)
        .map(x=>{const q=pool.find(q=>q.id===x.question_id);return {...x,question:String(q?.question||'').replace(/\s+/g,' ').slice(0,120)};});
      }

@@ -12,6 +12,9 @@
   const core = (typeof module === 'object' && module.exports && typeof require === 'function')
     ? require('./core.js')
     : (typeof window !== 'undefined' ? window.BankCore : globalThis.BankCore);
+  const examEngine = (typeof module === 'object' && module.exports && typeof require === 'function')
+    ? require('./static-exam-engine.js')
+    : (typeof window !== 'undefined' ? window.BankStaticEngine : globalThis.BankStaticEngine);
 
   const LEVELS = ['Biết', 'Hiểu', 'Vận dụng', 'Vận dụng cao'];
   const KINDS = ['MC', 'YN', 'SHORT', 'ES'];
@@ -203,6 +206,9 @@
     const wantSubject = opts.subject ? norm(opts.subject) : null;
     const keep = (s) => !wantSubject || norm(subjectOf(s)) === wantSubject;
     const ppctVersion = bank.ppct?.updated_at || null;
+    const performanceFor = opts.includePerformance !== false
+      ? examEngine?.lmsQuestionPerformance?.(data?.exams, { subject: opts.subject, grade: opts.grade })
+      : null;
 
     LEVELS.forEach(l => g.addNode(ids.mucdo(l), 'mucdo', l));
     KINDS.forEach(k => g.addNode(ids.dang(k), 'dang', KIND_LABELS[k], { code: k }));
@@ -293,10 +299,12 @@
       const grade = Number(q.grade);
       const cId = ids.cau(q.id);
       const prov = extraProv || { nguon: 'nganhang', phien_ban: q.updated_at || q.approved_at || q.created_at || null };
+      const performance = !extraProv && performanceFor?.(q);
       g.addNode(cId, 'cau', text(q.question).slice(0, 80) || q.id, {
         question_id: q.id, grade, subject_name: subj, lesson_code: text(q.lesson_code),
         level: q.level, type: q.type, review_status: q.review_status || 'draft',
-        learning_outcome: text(q.learning_outcome), learning_outcome_id: text(q.learning_outcome_id), competency: text(q.competency)
+        learning_outcome: text(q.learning_outcome), learning_outcome_id: text(q.learning_outcome_id), competency: text(q.competency),
+        ...(performance ? { lms_performance: performance } : {})
       });
       if (LEVELS.includes(q.level)) g.addEdge(cId, 'o_muc_do', ids.mucdo(q.level), prov);
       if (KINDS.includes(q.type)) g.addEdge(cId, 'la_dang', ids.dang(q.type), prov);
@@ -443,7 +451,7 @@
       matrices,
       revisions,
       exams: e.id ? [e] : []
-    }, { subject: e.subject_name });
+    }, { subject: e.subject_name, includePerformance: false });
   }
 
   // Kiểm tra đồ thị có khớp SCHEMA (loại nút, vị từ, đầu/cuối, bắt buộc, số lượng 1 / 0..1).
@@ -506,6 +514,10 @@
       }
     }
     for (const n of g.ofType('cau').filter(inScope)) {
+      if (n.props.lms_performance?.flag) {
+        issues.push({ code: 'chi_so_cau_can_xem_lai', severity: 'canh_bao', node: n.id, question_id: n.props.question_id,
+          message: `Kết quả AHS-LMS gợi ý xem lại câu ${n.props.question_id}.` });
+      }
       if (!g.outgoing(n.id, 'kiem_tra_bai').some(e => g.node(e.o)?.type === 'bai')) {
         issues.push({ code: 'cau_ngoai_ppct', severity: 'loi', node: n.id, question_id: n.props.question_id,
           message: `Câu ${n.props.question_id}: bài “${n.props.lesson_code || '(trống)'}” không có trong PPCT Khối ${n.props.grade}.` });
@@ -788,13 +800,17 @@
       if (!q || Number(q.grade) !== want.grade || norm(q.lesson_code) !== want.lesson_code) continue;
       if (q.type !== want.type || q.level !== want.level) continue;
       if (want.outcome && norm(q.learning_outcome) !== want.outcome) continue;
+      const performance = g.node(ids.cau(q.id))?.props.lms_performance;
       out.push({
         question_id: q.id, review_status: q.review_status || 'draft',
         action: q.review_status === 'approved' ? 'dung_ngay' : 'can_duyet',
-        note: q.review_status === 'approved' ? 'Đã duyệt, dùng được ngay.' : 'Đúng ô nhưng chưa duyệt: cần duyệt trước khi dùng.'
+        note: q.review_status === 'approved' ? 'Đã duyệt, dùng được ngay.' : 'Đúng ô nhưng chưa duyệt: cần duyệt trước khi dùng.',
+        ...(performance ? { lms_performance: { ...performance } } : {})
       });
     }
-    return out.sort((a, b) => (a.action === 'dung_ngay' ? 0 : 1) - (b.action === 'dung_ngay' ? 0 : 1) || a.question_id.localeCompare(b.question_id));
+    const rank = entry => Number(cell.prefer_verified === true && entry.lms_performance?.verified === true);
+    return out.sort((a, b) => (a.action === 'dung_ngay' ? 0 : 1) - (b.action === 'dung_ngay' ? 0 : 1) ||
+      rank(b) - rank(a) || a.question_id.localeCompare(b.question_id));
   }
 
   // Thứ tự ôn tập: sắp bài theo quan hệ tiền đề (Kahn), cùng hạng thì theo tuần rồi mã bài; hỗ trợ tiền đề liên khối (8:B12).

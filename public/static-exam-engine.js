@@ -86,6 +86,34 @@
     return sha256(canonical(c));
   };
   const contentHash = q => sha256(canonical(pick(q,CONTENT_FIELDS)));
+  function lmsQuestionPerformance(exams, scope) {
+    const records = list(exams).filter(exam => Array.isArray(exam?.lms_results) && exam.lms_results.length);
+    if (!records.length) return () => null;
+    const analytics = typeof module === 'object' && module.exports && typeof require === 'function'
+      ? require('./static-lms-analytics.js')
+      : (typeof window !== 'undefined' ? window.BankLmsAnalytics : globalThis.BankLmsAnalytics);
+    if (!analytics?.questionEvidence) return () => null;
+    const evidence = analytics.questionEvidence(records, scope);
+    return q => {
+      const item = evidence.get(q?.id);
+      if (!item) return null;
+      const fingerprint = analytics.fingerprint(q);
+      const current = item.byFingerprint?.get(fingerprint) ||
+        (item.fingerprints?.size === 1 && item.fingerprints.has(fingerprint) ? item : null);
+      if (!current) return null;
+      const { n, fullRate, scoreRate, discrimination, flag, verified } = current;
+      return { n, fullRate, scoreRate, discrimination, flag, verified };
+    };
+  }
+  function verifiedQuestionRank(exams, scope) {
+    const performance = lmsQuestionPerformance(exams, scope);
+    const ranks = new WeakMap();
+    return q => {
+      if (!obj(q)) return 0;
+      if (!ranks.has(q)) ranks.set(q, Number(performance(q)?.verified === true));
+      return ranks.get(q);
+    };
+  }
   const lessons = ppct => list(ppct && ppct.lessons);
   const lesson = (ppct,m,code) => lessons(ppct).find(l=>l.grade===m.grade && subject(l.subject_name)===subject(m.subject_name) && l.lesson_code===code);
   function kinds(m) { return m.allowed_kinds || (m.profile==='THCS' ? ['MC','ES'] : KINDS); }
@@ -492,7 +520,8 @@
     if(slots.length>500)fail('Vượt giới hạn 500 vị trí câu hỏi.');
     const ok=outcomeKeyFn(opts.ppct),hashes=new Set(list(opts.revision?.questions).map(matchKey)),coverage=new Set(list(opts.revision?.questions).map(ok));
     const need=opts.revision?(opts.revision?.overall_target_percent!=null?requiredRevCount(slots.length,opts.percent||90):Math.ceil(slots.length*(opts.percent||90)/100)):0;
-    const ordered=slots.map((s,i)=>({i,slot:s.slot,pool:s.candidates.filter(q=>!opts.revision||coverage.has(ok(q))).sort((a,b)=>Number(hashes.has(matchKey(b)))-Number(hashes.has(matchKey(a)))||sha256(String(opts.seed||'')+a.id).localeCompare(sha256(String(opts.seed||'')+b.id)))})).sort((a,b)=>a.pool.length-b.pool.length);
+    const rank=opts.verifiedRank||(()=>0);
+    const ordered=slots.map((s,i)=>({i,slot:s.slot,pool:s.candidates.filter(q=>!opts.revision||coverage.has(ok(q))).sort((a,b)=>Number(hashes.has(matchKey(b)))-Number(hashes.has(matchKey(a)))||rank(b)-rank(a)||sha256(String(opts.seed||'')+a.id).localeCompare(sha256(String(opts.seed||'')+b.id)))})).sort((a,b)=>a.pool.length-b.pool.length);
     const ids=new Set(),texts=new Set(),result=[];let attempts=0;
     function search(index,matched){const remaining=ordered.slice(index);const available=remaining.flatMap(s=>s.pool).filter(q=>!ids.has(q.id)&&!texts.has(norm(q.question)));if(new Set(available.map(q=>q.id)).size<remaining.length||new Set(available.map(q=>norm(q.question))).size<remaining.length||matched+new Set(available.filter(q=>hashes.has(matchKey(q))).map(q=>q.id)).size<need)return false;if(++attempts>200000)fail('Không thể hoàn tất ghép câu trong giới hạn; hãy chọn câu cụ thể theo từng vị trí.');if(matched+ordered.length-index<need)return false;if(index===ordered.length)return matched>=need&&(!opts.exact||matched===need);
       const s=ordered[index];for(const q of s.pool){const marker=norm(q.question),hit=Number(hashes.has(matchKey(q)));if(ids.has(q.id)||texts.has(marker)||(opts.exact&&matched+hit>need))continue;ids.add(q.id);texts.add(marker);result[s.i]=q;if(search(index+1,matched+hit))return true;ids.delete(q.id);texts.delete(marker);}return false;}
@@ -531,7 +560,10 @@
     let slots=src.slots;
     if(p.placements!==undefined){if(!Array.isArray(p.placements)||p.placements.length!==slots.length||new Set(p.placements.map(x=>x?.slot_id)).size!==slots.length)fail('Phải chọn đủ đúng một câu cho mỗi vị trí, không trùng.');slots=slots.map(s=>{const x=p.placements.find(x=>x?.slot_id===s.slot.id);if(!x)fail('Vị trí chọn không khớp ma trận.');const expected=s.slot.parts.map(p=>p.id);if(!Array.isArray(x.reviewed_part_ids)||x.reviewed_part_ids.length!==expected.length||new Set(x.reviewed_part_ids).size!==expected.length||expected.some(id=>!x.reviewed_part_ids.includes(id)))fail('Cần xác nhận đối chiếu từng chỉ báo của vị trí.');const qs=s.candidates.filter(q=>q.id===x.question_id);if(!qs.length)fail('Câu được chọn không khớp khối, môn, dạng, mức độ, YCCĐ hoặc trạng thái duyệt.');return {...s,candidates:qs};});}
     if(p.question_ids!==undefined){if(!Array.isArray(p.question_ids)||p.question_ids.length!==slots.length||new Set(p.question_ids).size!==slots.length)fail('Danh sách câu chỉ định phải đủ và không trùng.');slots=slots.map(s=>({...s,candidates:s.candidates.filter(q=>p.question_ids.includes(q.id))}));}
-    const selected=assign(slots,{revision:rev,percent,exact:!!rev&&p.similarity_mode==='exact',seed:p.seed,ppct:data.bank.ppct});
+    const verifiedRank = p.prefer_verified === true
+      ? verifiedQuestionRank(data.exams, { subject: p.subject_name || p.subject, grade: p.grade })
+      : null;
+    const selected=assign(slots,{revision:rev,percent,exact:!!rev&&p.similarity_mode==='exact',seed:p.seed,ppct:data.bank.ppct,verifiedRank});
     const questions=selected.map((q,i)=>({...clone(q),points:slots[i].slot.parts.reduce((sum,p)=>sum+Number(p.points),0),slot_id:slots[i].slot.id,slot_number:slots[i].slot.number,reviewed_part_ids:p.placements?clone(p.placements.find(x=>x.slot_id===slots[i].slot.id).reviewed_part_ids):[],content_hash:contentHash(q),source_content_hash:contentHash(q),source_snapshot_hash:fingerprint(q),in_revision:!!rev&&rev.questions.some(r=>matchKey(r)===matchKey(q))}));
     const e={id:ident('EXAM',data.exams,p,questions),title:p.title.trim(),grade:p.grade,subject_name:p.subject_name||p.subject,exam_type:p.exam_type,duration,campus:p.campus||src.matrix?.campus||'',exam_code:p.exam_code||'101',created_at:p.created_at||null,seed:p.seed??'',status:'drafting',question_count:questions.length,total_points:10,questions,blueprint:src.blueprint||cellGroups(src,data.bank.ppct).flatMap(c=>c.points.map(points=>({lesson_code:c.lesson_code,type:c.type,level:c.level,outcomes:c.outcomes,count:1,points_per_question:points}))),profile:src.matrix?.profile||p.profile||'GENERAL',allowed_kinds:src.matrix?clone(kinds(src.matrix)):[...new Set(questions.map(q=>q.type))],template_id:null,revision_id:rev?.id||null,revision_snapshot:rev?clone(rev):null,similarity_target_percent:percent,similarity_mode:p.similarity_mode||'min',scoring_policy:{yn_table:clone(src.matrix?.scoring_policy?.yn_table||{'0':'0','1':'0.1','2':'0.25','3':'0.5','4':'1'}),rounding:p.exam_type==='TX'?'half_up_integer':'half_up_1dp',blank_counts_as:'wrong'},validation_note:'Bản nháp đã kiểm tra kỹ thuật; cần giáo viên duyệt chuyên môn và chỉ báo trước khi phát hành.'};
     if(src.matrix)Object.assign(e,{matrix_id:src.matrix.id,matrix_version:src.matrix.version,matrix_digest:src.matrix.content_sha256||digest(src.matrix),matrix_snapshot:clone(src.matrix),matrix_requirement_outcomes:Object.fromEntries(src.matrix.requirements.map(r=>[r.id,anyOutcome(r)?null:lesson(data.bank.ppct,src.matrix,r.lesson_code).outcomes[r.ppct_outcome_index]]))});
@@ -602,5 +634,5 @@
     const actualRevision=revision||work.revisions.find(r=>r.id===p.revision_id);
     return freeze({exams,exams_all:[...clone(list(data.exams)),...exams],revision:clone(actualRevision),revisions:clone(work.revisions),revision_size:actualRevision.questions.length,outside_per_exam:exams[0].question_count-exams[0].revision_match_count,warnings:['Các đề có thể dùng chung câu; không bảo đảm bộ đề không trùng câu.']});
   }
-  return {validateMatrix,shortfall,candidates,plan,generateExam,proposeRevision,generateSet,verifyExam,subjectContext,matrixDigest:digest,jsonDigest:value=>sha256(canonical(value)),fingerprint,contentHash,revisionCoverage,questionMatchKey:matchKey,questionStemKey:stemKey};
+  return {validateMatrix,shortfall,candidates,plan,generateExam,proposeRevision,generateSet,verifyExam,subjectContext,matrixDigest:digest,jsonDigest:value=>sha256(canonical(value)),fingerprint,contentHash,revisionCoverage,questionMatchKey:matchKey,questionStemKey:stemKey,lmsQuestionPerformance,verifiedQuestionRank};
 });

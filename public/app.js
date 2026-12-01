@@ -5742,8 +5742,34 @@ function flexCountForCell(grade,lessonCode,type,level){
  return count;
 }
 // Ô ma trận do máy chủ tính (đúng nguồn, có YCCĐ và số câu đã duyệt); lưu đệm theo nội dung yêu cầu.
-function ensurePlan(name,payload,rerender){store.plans=store.plans||{};const sig=JSON.stringify(payload),cur=store.plans[name];if(cur&&cur.sig===sig)return cur;store.plans[name]={sig,loading:true};request('/api/revisions/propose',payload).then(data=>{if(store.plans[name]?.sig===sig){store.plans[name]={sig,data};rerender();}}).catch(err=>{if(store.plans[name]?.sig===sig){store.plans[name]={sig,error:detailError(err)};rerender();}});return store.plans[name];}
-function examPlan(){const d=store.examDraft;if(!d.matrix_id)return null;return ensurePlan('exam',{grade:Number(d.grade),exam_type:d.exam_type,matrix_id:d.matrix_id},()=>{if(store.tab==='exams')renderExams();});}
+function ensurePlan(name,payload,rerender){
+ store.plans=store.plans||{};
+ const sig=JSON.stringify(payload),bank=store.bank,matrices=store.matrixRecords,cur=store.plans[name];
+ if(cur?.sig===sig&&cur.bank===bank&&cur.matrices===matrices)return cur;
+ const plan=store.plans[name]={sig,bank,matrices,loading:true};
+ const settle=patch=>{
+  if(store.plans[name]!==plan)return;
+  Object.assign(plan,{loading:false},patch);
+  rerender();
+ };
+ request('/api/revisions/propose',payload).then(data=>settle({data})).catch(err=>settle({error:detailError(err)}));
+ return plan;
+}
+function examPlan(){
+ const d=store.examDraft;
+ if(!d.matrix_id)return null;
+ return ensurePlan('exam',{grade:Number(d.grade),exam_type:d.exam_type,matrix_id:d.matrix_id,exam_readiness:true},()=>{
+  if(store.tab==='exams')renderExams();
+ });
+}
+function examShortageLabel(cell,need,available,flexible){
+ const scope=`${cell.lesson_code} · ${examTypeLabel(cell.type)} · ${cell.level} thiếu ${need-available}`;
+ const expected=cell.outcomes?.filter(Boolean).join(' / ');
+ const d=flexible?null:cell.availability_details;
+ const details=d?` Trong ${d.approved_same_axis} câu đã duyệt cùng bài, dạng và mức độ, ${d.matching_outcome} câu khớp YCCĐ; ${available} câu dùng được.`:'';
+ const excluded=d?.technical_excluded||d?.duplicate_excluded?` Loại ${d.technical_excluded} câu chưa hợp lệ về cấu trúc, ${d.duplicate_excluded} câu trùng.`:'';
+ return scope+(expected?` — YCCĐ “${expected}”.`:'.')+details+excluded;
+}
 function planRows(plan){const rows=[];(plan?.cells||[]).forEach(c=>{const by={};(c.points||[]).forEach(v=>{by[v]=(by[v]||0)+1;});Object.entries(by).forEach(([v,n])=>rows.push({lesson_code:c.lesson_code,type:c.type,level:c.level,count:n,points_per_question:Number(v),outcomes:c.outcomes}));});return rows;}
 function cellPoints(c){return Math.round((c.points||[]).reduce((n,v)=>n+Number(v),0)*100)/100;}
 // Bảng ma trận để đối chiếu: mỗi dòng một ô (bài · dạng · mức độ · YCCĐ). extra(c) thêm các cột riêng của từng màn hình.
@@ -6175,7 +6201,7 @@ function renderExams(){
    const need=Number(c.need||0);totalNeed+=need;
    const avail=d.flexible_mode?flexCountForCell(d.grade,c.lesson_code,c.type,c.level):Number(c.available||0);
    readyCount+=Math.min(need,avail);
-   if(avail<need)missingItems.push(`${c.lesson_code} · ${examTypeLabel(c.type)} · ${c.level} thiếu ${need-avail}`);
+   if(avail<need)missingItems.push(examShortageLabel(c,need,avail,d.flexible_mode));
   });
  }else{
   rows.forEach(r=>{

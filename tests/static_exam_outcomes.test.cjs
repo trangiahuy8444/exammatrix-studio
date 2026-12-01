@@ -49,3 +49,25 @@ test('chốt ô có YCCĐ lấy từ ngân hàng theo đúng mã và chữ thay 
  assert.deepEqual(exam.questions.map(q=>q.id).sort(),['Q3','Q4']);
  assert.equal(exam.verification.legacy.errors.some(e=>e.code==='matrix_cell'),false);
 });
+
+test('báo thiếu theo đúng mã YCCĐ và lý do dù nhiều câu đã duyệt cùng bài/dạng/mức độ',()=>{
+ const data=fixture(), matrix=data.matrices[0], lesson=data.bank.ppct.lessons[0];
+ matrix.status='locked';
+ lesson.lesson_code=matrix.lessons[0].lesson_code=matrix.requirements[0].lesson_code='B6';
+ lesson.outcomes=['YCCĐ cũ ở vị trí đầu','YCCĐ cần kiểm tra'];
+ lesson.outcome_ids=['B6-YC1','B6-YC2'];
+ matrix.requirements[0].ppct_outcome_id='B6-YC2';
+ matrix.requirements[0].text='YCCĐ cần kiểm tra';
+ const qs=data.bank.questions;
+ qs.forEach(q=>{q.lesson_code='B6';q.learning_outcome='YCCĐ cũ ở vị trí đầu';});
+ qs[0].learning_outcome_id='B6-YC2';
+ qs[1].learning_outcome_id='B6-YC2';
+ qs[1].options=['A','A','B','C'];
+ const {cells}=engine.plan(data,{grade:9,exam_type:'GK1',matrix_id:'M1',subject_name:'Tin học',exam_readiness:true});
+ assert.equal(cells[0].available,1);
+ assert.equal(cells[0].need,2);
+ assert.deepEqual(cells[0].outcomes,['YCCĐ cần kiểm tra']);
+ assert.deepEqual(cells[0].availability_details,{
+  approved_same_axis:4,matching_outcome:2,technical_excluded:1,duplicate_excluded:0
+ });
+});

@@ -246,8 +246,8 @@
      }).filter(Boolean).sort((a,b)=>(b.lv-a.lv)||(b.idx-a.idx));
      outCandidatesT.slice(0,diffT).forEach(x=>outsideIdxSet.add(x.idx));
     });
-   }else{
-    const targetInRev=revQs.length?(simMode==='min'?Math.ceil(flexSlots.length*pct/100):Math.round(flexSlots.length*pct/100)):0;
+   }else if(simMode==='exact'){
+    const targetInRev=revQs.length?Math.round(flexSlots.length*pct/100):0;
     const diffCount=revQs.length?Math.max(0,flexSlots.length-targetInRev):0;
     if(diffCount>0){
      const lvRank=lv=>({'Vận dụng cao':4,'Vận dụng':3,'Hiểu':2,'Biết':1}[normLevel(lv)]||0);

@@ -1,3 +1,9 @@
+## 01/12/2026 — Cảnh báo câu chưa đo đúng YCCĐ hoặc mức độ
+
+- Nguyên nhân Gemini báo câu 22, 23 (đề GK1 Khối 9) lệch đặc tả: phần mềm chọn câu theo nhãn bài, mức độ, YCCĐ, không đọc nội dung. Một số câu nhập vào ngân hàng hỏi thao tác, phím tắt, từ khóa tìm kiếm nhưng được gắn YCCĐ về kiến thức hoặc ví dụ (Q-114, Q-136, Q-143, Q-144).
+- `core.outcomeFitWarnings`: cảnh báo (1) câu hỏi phím tắt, lệnh, mục trên phần mềm hoặc từ khóa tìm kiếm khi YCCĐ không phải kĩ năng thao tác, lập trình; (2) câu tự luận ghi Vận dụng nhưng mọi ý chỉ yêu cầu nêu, kể, liệt kê. Ý a nêu, ý b vận dụng chỉ là ghi chú. Chạy trên 1.419 câu đã duyệt: luật (1) bắt đúng 4 câu trên, không nhận nhầm câu nào khác.
+- Hiện ở báo cáo kiểm định đề (`verification.outcome_fit_warnings`, kèm số câu theo từng phần) và khi soạn câu trong ngân hàng. Chỉ cảnh báo, không đổi kết luận kiểm định. Node 279/280 (`e2e_teacher_workflow` lỗi ngẫu nhiên như trên `main`), mô phỏng 9 môn đạt. Chưa kiểm giao diện trên trình duyệt.
+
 ## 01/12/2026 — Xuất đề thi và đề cương theo mẫu của trường
 
 - Đề thi Word theo mẫu "KHOI 9 - DE THI GIUA HK1 2026-2027": A4 dọc, lề 2,5/2/2/2 cm, Times New Roman 13. Tiêu đề hai cột (Sở GD&ĐT, tên trường, ô "ĐỀ CHÍNH THỨC" hoặc "BẢN NHÁP"; tên kì, năm học, "Đề thi có NN trang" do Word đếm). Các phần đánh số La Mã kèm tổng điểm, câu đánh số lại từ 1 trong mỗi phần, phương án ngắn chia 2 hoặc 4 cột, ý a/b của tự luận thụt lề, cuối đề "---HẾT---". Bản đáp án nằm ở phần sau, đánh số trang lại từ 1: bảng 14 đáp án mỗi dòng, bảng Đúng/Sai, Trả lời ngắn và bảng Câu | Nội dung đáp án | Biểu điểm. Bỏ phần giải thích từng phương án vì mẫu không có.

@@ -930,6 +930,42 @@ function syncEditedQuestionsFromSheet(sheet,record){
   const _RE_TUYET_DOI_SAFE=/(?:dia chi|duong dan|gia tri|sai so|tham chieu)\s+$/;
   const _RE_NUM_UNIT=/^-?\d+(?:[.,]\d+)?\s*(?:%|cm|mm|km|m|kg|g|gb|mb|kb|tb|hz|khz|mhz|ghz|bit|byte|giay|phut|gio|phan tram)$/i;
   const _RE_PURE_NUM=/^-?\d+(?:[.,]\d+)?$/;
+  // Đối chiếu nội dung câu với YCCĐ được gắn (chỉ cảnh báo, không chặn duyệt/tạo đề).
+  // Phát hiện hai kiểu lệch hay gặp khi nhập ngân hàng: (1) câu hỏi thao tác, phím tắt, lệnh,
+  // từ khóa tìm kiếm nhưng YCCĐ yêu cầu nêu kiến thức/lợi ích/ví dụ; (2) câu tự luận ghi mức
+  // Vận dụng nhưng mọi ý chỉ yêu cầu nêu, kể, liệt kê (tái hiện kiến thức).
+  const _FIT_NORM=s=>String(s??'').normalize('NFC').toLocaleLowerCase('vi').replace(/\s+/g,' ').trim();
+  const _FIT_KEYS=/\b(ctrl|alt|shift|enter|esc|tab|f\d{1,2})\s*\+|tổ hợp phím|phím tắt|nhấn phím|bấm phím|gõ phím/;
+  // Không dùng \b cạnh chữ có dấu (\b của JavaScript chỉ hiểu chữ ASCII).
+  const _E='(?=$|[\\s,.:;?!)])';
+  const _FIT_UI=new RegExp('(^|\\s)(chọn|nháy|nhấp|bấm|kích|nhấn)( chuột)?( vào)? (lệnh|mục|thẻ|biểu tượng|bảng chọn|menu|công cụ)'+_E+'|(^|\\s)(lệnh|nút|mục|thẻ|bảng chọn|biểu tượng) nào'+_E+'|trong (mục|bảng chọn|menu|thẻ) |\\b(insert|file|home|edit|view|format|tools)\\s*/|\\bmenu\\b');
+  const _FIT_SEARCH=/(^|\s)từ kho[áa](?=$|[\s,.:;?!)])/;
+  const _FIT_DOING=/sử dụng|tạo được|thực hiện|thao tác|thực hành|tìm kiếm|khai thác được|soạn thảo|lập trình|viết được|viết chương trình|cài đặt|chỉnh sửa|định dạng|vận hành|điều khiển được|tổ chức được|trình bày được thông tin|sao lưu|biết (cách )?(tạo|dùng|viết)|lệnh|chương trình|câu lệnh|(^|\s)hàm(?=$|[\s,.;])/;
+  const _FIT_RECALL=/^(em hãy |hãy )?(nêu|kể|kể tên|liệt kê|cho biết|ghi lại|phát biểu)(?=$|[\s,.:;])/;
+  function outcomeFitWarnings(q,outcomeText){
+    q=q||{};const out=[];
+    const stem=_FIT_NORM(String(q.question??q.stem??'').replace(/```[\s\S]*?```/g,' '));
+    const outcome=_FIT_NORM(outcomeText??q.learning_outcome);
+    const opts=Array.isArray(q.options)?q.options.map(o=>_FIT_NORM(o&&typeof o==='object'?o.text:o)).join(' | '):'';
+    if(stem&&outcome&&!_FIT_DOING.test(outcome)){
+      let kind='';
+      if(_FIT_KEYS.test(stem)||/\b(ctrl|alt|shift)\s*\+/.test(opts))kind='phím tắt';
+      else if(_FIT_UI.test(stem))kind='thao tác, lệnh trên phần mềm';
+      else if(_FIT_SEARCH.test(stem)&&/tìm|internet|google|trang web|máy tìm kiếm/.test(stem)&&!_FIT_SEARCH.test(outcome))kind='từ khóa tìm kiếm';
+      if(kind)out.push({code:'yccd_lech_thao_tac',severity:'warning',
+        message:'Câu hỏi về '+kind+' nhưng YCCĐ được gắn là “'+String(outcomeText??q.learning_outcome).trim()+'”. Kiểm tra lại câu có đo đúng YCCĐ này không, hoặc gắn sang YCCĐ phù hợp.'});
+    }
+    if(String(q.type).toUpperCase()==='ES'&&/vận dụng/i.test(String(q.level||''))){
+      const lines=String(q.question??'').split('\n').map(_FIT_NORM).filter(Boolean);
+      const parts=lines.filter(l=>/^[a-zđ]\)\s/.test(l)).map(l=>l.replace(/^[a-zđ]\)\s*/,''));
+      const recall=l=>_FIT_RECALL.test(l);
+      if(parts.length?parts.every(recall):(lines.length===1&&recall(lines[0])))
+        out.push({code:'yccd_muc_do_tu_luan',severity:'warning',message:'Câu tự luận ghi mức “'+q.level+'” nhưng '+(parts.length?'mọi ý':'câu')+' chỉ yêu cầu nêu, kể hoặc liệt kê (tái hiện kiến thức). Kiểm tra lại mức độ hoặc bổ sung tình huống cần vận dụng.'});
+      else if(parts.length>1&&recall(parts[0])&&!parts.every(recall))
+        out.push({code:'yccd_muc_do_tung_y',severity:'info',message:'Ý a) chỉ yêu cầu nêu, kể (mức Biết/Hiểu); phần vận dụng nằm ở các ý sau. Biểu điểm nên ghi rõ điểm từng ý.'});
+    }
+    return out;
+  }
   function questionQualityWarnings(q){
     q=q||{};
     const qtype=String(q.type||'').toUpperCase();
@@ -1565,6 +1601,6 @@ function syncEditedQuestionsFromSheet(sheet,record){
     return codes;
   }
 
-  const api={matrixRequirementOutcome,matrixAssessmentLessonCodes,ppctLessonSection,formatDateTime,createdAtOf,inAppBrowserName,syncOutcomeIds,normalizeOutcomeIds,questionKeys,questionRelation,RELATION_LABELS,textSimilarity,questionBigrams,VI_STOPWORDS,parsePrerequisite,detectPrerequisiteCycle,requiredRevisionCount,computeRevisionPlan,outcomeIdPrefix,lessonOutcomeIds,assignOutcomeIds,resolveOutcome,suggestOutcomes,kyStepperModel,dossierStatus,permutationAnswerKey,questionQualityWarnings,questionTextBlocks,questionTextHtml,insertQuestionTemplate,levelAfterTypeChange,cognitiveLevels,levelOptions,examDraftKey,cleanExamDraft,saveExamDraft,loadExamDraft,screenGuide,SCREEN_GUIDES,reviewFiltersForCell,nextKttxNumber,convertKttxScoreTo10,examStatusOf,examActions,examEditable,reviewQueue,reviewStatusOf,reviewKeyAction,stepIndex,checklistMissing,reviewProgress,mcExplanations,shortAnswerOf,syncEditedQuestionsFromSheet,scopedUrl,contextGrades,courseLessons,normalize,jsonHeaders,formatStoragePrefix,filterQuestions,blueprintSummary,matrixCellCoverage,cellMatches,distributeCountsByLesson,distributeCounts,sourceTemplateRequired,templateBlocked,revisionIds,escapeHtml,DocFormatter,uiConfirm,uiPrompt,uiMultiPrompt};
+  const api={outcomeFitWarnings,matrixRequirementOutcome,matrixAssessmentLessonCodes,ppctLessonSection,formatDateTime,createdAtOf,inAppBrowserName,syncOutcomeIds,normalizeOutcomeIds,questionKeys,questionRelation,RELATION_LABELS,textSimilarity,questionBigrams,VI_STOPWORDS,parsePrerequisite,detectPrerequisiteCycle,requiredRevisionCount,computeRevisionPlan,outcomeIdPrefix,lessonOutcomeIds,assignOutcomeIds,resolveOutcome,suggestOutcomes,kyStepperModel,dossierStatus,permutationAnswerKey,questionQualityWarnings,questionTextBlocks,questionTextHtml,insertQuestionTemplate,levelAfterTypeChange,cognitiveLevels,levelOptions,examDraftKey,cleanExamDraft,saveExamDraft,loadExamDraft,screenGuide,SCREEN_GUIDES,reviewFiltersForCell,nextKttxNumber,convertKttxScoreTo10,examStatusOf,examActions,examEditable,reviewQueue,reviewStatusOf,reviewKeyAction,stepIndex,checklistMissing,reviewProgress,mcExplanations,shortAnswerOf,syncEditedQuestionsFromSheet,scopedUrl,contextGrades,courseLessons,normalize,jsonHeaders,formatStoragePrefix,filterQuestions,blueprintSummary,matrixCellCoverage,cellMatches,distributeCountsByLesson,distributeCounts,sourceTemplateRequired,templateBlocked,revisionIds,escapeHtml,DocFormatter,uiConfirm,uiPrompt,uiMultiPrompt};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else{root.BankCore=api;root.DocFormatter=DocFormatter;root.uiConfirm=uiConfirm;root.uiPrompt=uiPrompt;root.uiMultiPrompt=uiMultiPrompt;}
 })(typeof window!=='undefined'?window:globalThis);

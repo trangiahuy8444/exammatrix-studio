@@ -374,10 +374,25 @@
   // Kiểm định đề: kho luật QUYẾT ĐỊNH (25/11/2026). Các phép tính khó viết thành luật (mã băm bản chụp, đủ nội dung kỹ thuật,
   // khớp từng vị trí ma trận) vẫn do engine.verifyExam tính rồi đưa vào kho luật thành sự kiện. Kết quả cũ giữ ở `legacy`
   // để đối chiếu (`parity`). Kho luật không chạy được thì dùng kiểm định cũ và báo rõ.
+  // Nội dung từng câu so với YCCĐ được gắn (core.outcomeFitWarnings); chỉ cảnh báo, không đổi kết luận kiểm định.
+  function outcomeFit(exam){
+   const C=root.BankCore||(typeof require==='function'?require('./core.js'):null);
+   if(!C||typeof C.outcomeFitWarnings!=='function')return [];
+   const lessons=(exam.ppct_snapshot?.lessons)||(data.bank?.ppct?.lessons)||[],order=['MC','YN','SHORT','ES'],seen={};
+   return (exam.questions||[]).slice().sort((a,b)=>order.indexOf(a.type)-order.indexOf(b.type)).flatMap(q=>{
+    seen[q.type]=(seen[q.type]||0)+1;
+    let text=q.learning_outcome;
+    if(!text&&q.learning_outcome_id&&typeof C.resolveOutcome==='function'){
+     const lesson=lessons.find(l=>l.lesson_code===q.lesson_code&&Number(l.grade)===Number(exam.grade));
+     text=C.resolveOutcome(lesson,{id:q.learning_outcome_id})?.text;
+    }
+    return C.outcomeFitWarnings(q,text).map(w=>({...w,number:seen[q.type],kind:q.type,lesson_code:q.lesson_code,question_id:q.id}));
+   });
+  }
   function verification(exam){
    // Tuần kiểm tra gửi kèm khi tạo/kiểm định lại đề: ghi vào đề chưa khóa (không thuộc bản chụp nội dung).
    const w=Number(p.scope_week);if(Number.isInteger(w)&&w>0&&w<=40&&!['locked','published'].includes(exam.status))exam.scope_week=w;
-   const legacy=engine.verifyExam(data,exam);const {r}=knowledgeLibs();
+   const legacy={...engine.verifyExam(data,exam),outcome_fit_warnings:outcomeFit(exam)};const {r}=knowledgeLibs();
    if(!r)return {...legacy,decision:'kiem_dinh_cu'};
    let k;
    try{k=r.checkExam(data,exam,{scopeWeek:exam.scope_week,procedural:legacy.errors,config:data.profile?.rule_config});}

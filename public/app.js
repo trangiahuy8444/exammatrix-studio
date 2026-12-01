@@ -1070,8 +1070,10 @@ function renderOverview(){
   }
   function qualityWarningsHtml(q) {
     const list = (C && typeof C.questionQualityWarnings === 'function') ? C.questionQualityWarnings(q) : [];
-    if (!list.length) return '';
-    return `<div class="callout warning" data-quality-warnings="${list.length}" style="margin-top:10px;border-left:4px solid #d97706;background:#fffbeb;color:#92400e"><strong>⚠️ Gợi ý chất lượng câu hỏi (CV 7991/6569 — chỉ cảnh báo, không chặn lưu/duyệt)</strong><ul style="margin:6px 0 0 18px;padding:0">${list.map(w => `<li>${esc(w.message)}</li>`).join('')}</ul></div>`;
+    const fit = (C && typeof C.outcomeFitWarnings === 'function') ? C.outcomeFitWarnings(q).filter(w => w.severity !== 'info') : [];
+    const fitHtml = fit.length ? `<div class="callout warning" data-outcome-fit="${fit.length}" style="margin-top:10px"><strong>⚠️ Nội dung câu và YCCĐ/mức độ (chỉ cảnh báo)</strong><ul style="margin:6px 0 0 18px;padding:0">${fit.map(w => `<li>${esc(w.message)}</li>`).join('')}</ul></div>` : '';
+    if (!list.length) return fitHtml;
+    return fitHtml + `<div class="callout warning" data-quality-warnings="${list.length}" style="margin-top:10px;border-left:4px solid #d97706;background:#fffbeb;color:#92400e"><strong>⚠️ Gợi ý chất lượng câu hỏi (CV 7991/6569 — chỉ cảnh báo, không chặn lưu/duyệt)</strong><ul style="margin:6px 0 0 18px;padding:0">${list.map(w => `<li>${esc(w.message)}</li>`).join('')}</ul></div>`;
   }
   function subjectCompetencyGuideText(subjName) {
     const s = String(subjName || subject() || 'Tin học').trim();
@@ -2337,13 +2339,23 @@ async function closeMatchAct(hostEl,record,isInline,el){
  if(done){await refresh();notify('Đã cập nhật tiêu chí đề cương.');}
 }
 // B4: bảng đối chiếu từng ô (bài × YCCĐ × dạng × mức độ) và cảnh báo tỉ lệ CV 7991 (chỉ cảnh báo).
+// Nội dung câu so với YCCĐ được gắn và mức độ câu tự luận (chỉ cảnh báo, không chặn duyệt).
+function outcomeFitHtml(list){
+ list=Array.isArray(list)?list:[];if(!list.length)return '';
+ const kindName={MC:'trắc nghiệm',YN:'đúng/sai',SHORT:'trả lời ngắn',ES:'tự luận'};
+ const warn=list.filter(w=>w.severity!=='info'),info=list.filter(w=>w.severity==='info');
+ const item=w=>`<li><strong>Câu ${esc(w.number??'')} (${esc(kindName[w.kind]||w.kind||'')}, ${esc(w.lesson_code||'')})</strong>: ${esc(w.message)}${w.question_id?` <span class="muted small">${esc(w.question_id)}</span>`:''}</li>`;
+ return (warn.length?`<div class="callout warning" data-outcome-fit="${warn.length}"><strong>Câu có thể chưa đo đúng YCCĐ hoặc mức độ (chỉ cảnh báo)</strong><p class="small" style="margin:4px 0">Phần mềm chọn câu theo nhãn bài, mức độ và YCCĐ. Các câu dưới đây có nội dung không khớp với nhãn: nên đổi câu khác cùng ô hoặc sửa nhãn trong ngân hàng.</p><ul>${warn.map(item).join('')}</ul></div>`:'')+
+  (info.length?`<div class="callout"><strong>Ghi chú mức độ từng ý câu tự luận</strong><ul>${info.map(item).join('')}</ul></div>`:'');
+}
 function cellReportHtml(v){
- if(!v||(!v.cells&&!(v.ratio_warnings||[]).length&&!(v.reuse_warnings||[]).length))return '';
+ if(!v||(!v.cells&&!(v.ratio_warnings||[]).length&&!(v.reuse_warnings||[]).length&&!(v.outcome_fit_warnings||[]).length))return '';
  const kindName={MC:'Nhiều lựa chọn',YN:'Đúng/Sai',SHORT:'Trả lời ngắn',ES:'Tự luận'};
  const bad=(v.cells?.cells||[]).filter(c=>!c.ok).length;
  return `<div class="doc-sheet"><h4>ĐỐI CHIẾU TỪNG Ô MA TRẬN ${v.cells?(v.cells.ok?'<span class="badge approved">Khớp tất cả ô</span>':`<span class="badge needs_review">${bad} ô lệch</span>`):''}</h4>`+
   (v.cells?`<div class="table-wrap"><table><thead><tr><th>Bài</th><th>YCCĐ</th><th>Dạng</th><th>Mức độ</th><th>Số câu (ma trận / đề)</th><th>Điểm (ma trận / đề)</th><th></th></tr></thead><tbody>${v.cells.cells.map(c=>`<tr${c.ok?'':' style="background:#fff0f1"'}><td>${esc(c.lesson_code||'')}</td><td>${esc(c.outcome||'')}</td><td>${esc(kindName[c.kind]||c.kind||'')}</td><td>${esc(c.level||'')}</td><td>${c.expected_questions} / ${c.actual_questions}</td><td>${esc(String(c.expected_points).replace('.',','))} / ${esc(String(c.actual_points).replace('.',','))}</td><td>${c.ok?'✓':'Lệch'}</td></tr>`).join('')}</tbody></table></div>`:'')+
   ((v.ratio_warnings||[]).length?`<div class="callout warning"><strong>Cảnh báo tỉ lệ (ngưỡng nội bộ, không bắt buộc theo CV 7991)</strong><ul>${v.ratio_warnings.map(w=>`<li>${esc(w.message)}</li>`).join('')}</ul></div>`:'')+
+  outcomeFitHtml(v.outcome_fit_warnings)+
   ((v.reuse_warnings||[]).length?`<div class="callout warning"><strong>Câu đã dùng trong đề phát hành gần đây (chỉ cảnh báo)</strong><ul>${v.reuse_warnings.map(w=>`<li>Câu ${esc(w.slot_number??'')} (${esc(w.question_id)}) ${w.match==='id'?'cùng mã':'trùng nội dung'} với “${esc(w.other_title||w.other_exam_id)}”, phát hành ${esc(String(w.published_at||'').slice(0,10))}</li>`).join('')}</ul></div>`:'')+`</div>`;
 }
 function buildVerificationReportHtml(record){

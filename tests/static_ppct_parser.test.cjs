@@ -209,3 +209,20 @@ test('Đối chiếu tệp "Tiết theo PPCT": chỉ báo tiết khác bài, kh�
   assert.equal(r.matched, 3);
   assert.deepEqual(r.rows.filter(x => x.state !== 'khop').map(x => [x.period, x.state]), [[4, 'khac_bai']]);
 });
+
+test('Xuất tệp "Tiết theo PPCT" đúng mẫu tổ: đọc lại ra đúng bài, đúng học kì, cột văn bản', async () => {
+  const X = require('../public/static-exam-export.js');
+  const r = await P.parseFile({ name: 'TIN 10.docx', bytes: docx([KHDH_MAU]) });
+  const bytes = P.buildTietXlsx(r.lessons, { grade: 10, subject: 'Tin học', semester: 1 }, X.zipFiles);
+  const back = await P.parseFile({ name: 'xuat.xlsx', bytes });
+  assert.equal(back.kind, 'tiet');
+  assert.equal(back.sheet, 'Sheet1');
+  assert.deepEqual(back.lessons.map(l => l.lesson_code), ['B1', 'B11', 'B12', 'B13', 'KTGK1', 'OT_HK1']);
+  const rows = P.tietRows(r.lessons, { grade: 10, semester: 1 });
+  assert.deepEqual(rows[0], ['1', 'Khối 10', 'Tin học', '1', 'CĐ1 - Bài 1. Thông tin và xử lí thông tin', '1', '1']);
+  assert.ok(rows.some(x => x[4] === 'Kiểm tra giữa học kì 1'));
+  assert.ok(P.tietRows(r.lessons, { grade: 10, semester: 2 }).every(x => x[6] === '2'));
+  const sheets = await P.readXlsxSheets(bytes);
+  assert.deepEqual(sheets.map(s => s.name), ['Sheet1', 'DM_Khoi', 'DM_MonHoc', 'Huong_Dan']);
+  assert.throws(() => P.buildTietXlsx([], { grade: 10, semester: 1 }, X.zipFiles), /chưa có tiết/);
+});

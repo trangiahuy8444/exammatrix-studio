@@ -449,6 +449,78 @@
     return rows;
   }
 
+  // ---------------------------------------------------------------------------
+  // 7. Xuất tệp "Tiết theo PPCT" đúng mẫu tổ gửi (FileMauNhapTietPPCT): một dòng một tiết
+  // ---------------------------------------------------------------------------
+  const DM_MON_HOC = ['Tiếng dân tộc thiểu số', 'Âm nhạc', 'Mỹ thuật', 'Toán', 'Đại số', 'Hình học', 'Vật lí', 'Hóa học', 'Sinh học', 'Tin học', 'Ngữ Văn', 'Lịch sử', 'Địa lí', 'Công nghệ', 'Công nghệ Công nghiệp', 'Công nghệ Nông nghiệp', 'GDQP-AN', 'Ngoại ngữ 2', 'Ngoại ngữ 1', 'Tiếng Anh', 'Tiếng Pháp', 'Tiếng Nga', 'Tiếng Đức', 'Tiếng Trung', 'Tiếng Hàn', 'Tiếng Nhật', 'Giáo dục thể chất', 'Bóng rổ', 'Bóng đá', 'Bóng chuyền', 'Đá cầu', 'Bóng bàn', 'Điền kinh', 'HĐTN', 'HĐTN, HN 2', 'HĐTN, HN 3', 'GDĐP', 'GDKT&PL', 'Chào cờ', 'Sinh hoạt', 'STEM', 'Chương trình', 'Kỹ năng sống', 'Thư viện', 'AI', 'Mos', 'Công dân số', 'Hoạt động bổ trợ'];
+  const HUONG_DAN = [
+    ['STT', 'Tên cột', 'Hướng dẫn nhập', 'Ghi chú'],
+    ['1', 'Mã khối', 'Nhập mã khối theo sheeet DM_Khoi', 'Bắt buộc nhập'],
+    ['2', 'Tên môn học', 'Nhập tên môn học theo sheet DM_MonHoc', 'Bắt buộc nhập'],
+    ['3', 'Tiết theo PPCT', 'Nhập không quá 20 ký tự và không chứa ký tự đặc biệt và ký tự có dấu', 'Bắt buộc nhập'],
+    ['4', 'Tên bài dạy', 'Nhập không quá 200 ký tự và không chứa ký tự đặc biệt', 'Bắt buộc nhập'],
+    ['5', 'Thứ tự', 'Nhập số nguyên dương trong khoảng từ 1 - 999', 'Bắt buộc nhập'],
+    ['6', 'Chú ý', 'Lưu ý định dạng file excel cột tiêt theo PPCT và Tên bài dạy để dạng text như file mẫu', 'Bắt buộc nhập']
+  ];
+
+  function tietLessonTitle(l, semester) {
+    const name = squash(l.lesson_name_source || l.lesson_name || '');
+    if (l.section === 'assessment') return /^KTGK/i.test(l.lesson_code) ? `Kiểm tra giữa học kì ${semester}` : `Kiểm tra học kì ${semester}`;
+    if (l.section === 'review') return /^LT/i.test(l.lesson_code) ? 'Luyện tập' : 'Ôn tập';
+    const topic = /Chủ\s*đề\s*([0-9]+[a-zA-Z]?)/i.exec(String(l.topic_source || l.topic || ''));
+    const base = name.replace(CONT_RE, '').replace(/^\s*(?:CĐ|CD|Chủ\s*đề)\s*[0-9]+[a-zA-Z]?\s*[-–—.:]\s*/i, '');
+    return ((topic ? `CĐ${topic[1]} - ` : '') + base).slice(0, 200);
+  }
+
+  /** Các dòng tiết của một học kì (hoặc cả năm khi semester bỏ trống), xếp theo số tiết. */
+  function tietRows(lessons, { grade, subject = 'Tin học', semester } = {}) {
+    const ktck1 = (lessons || []).find(l => /^KTCK1$/i.test(l.lesson_code));
+    const ck1 = ktck1 ? Math.max(...ktck1.occurrences.flatMap(o => periodsOf(o.ppct_raw)), 0) : 0;
+    const rows = [];
+    for (const l of lessons || []) {
+      if (l.section === 'elective_topic') continue;
+      for (const o of l.occurrences || []) {
+        for (const p of periodsOf(o.ppct_raw)) {
+          const sem = Number(o.semester) === 2 || Number(o.semester) === 1 ? Number(o.semester) : (ck1 && p > ck1 + 4 ? 2 : (ck1 ? 1 : (p <= Math.ceil(periodTotal(lessons) / 2) ? 1 : 2)));
+          rows.push({ period: p, semester: sem, title: tietLessonTitle(l, sem) });
+        }
+      }
+    }
+    rows.sort((a, b) => a.period - b.period);
+    const out = semester ? rows.filter(r => r.semester === Number(semester)) : rows;
+    return out.map(r => [String(r.period), `Khối ${grade}`, subject, String(r.period), r.title, String(r.period), String(r.semester)]);
+  }
+  function periodTotal(lessons) { return (lessons || []).flatMap(l => (l.occurrences || []).flatMap(o => periodsOf(o.ppct_raw))).length; }
+
+  /** Tạo bytes .xlsx theo mẫu của tổ. `zipFiles` = BankStaticExport.zipFiles (bộ ghi ZIP của ứng dụng). */
+  function buildTietXlsx(lessons, opts, zipFiles) {
+    if (typeof zipFiles !== 'function') throw new Error('Thiếu bộ ghi tệp ZIP (static-exam-export.js).');
+    const grade = Number(opts.grade);
+    const subject = opts.subject || 'Tin học';
+    const data = tietRows(lessons, opts);
+    if (!data.length) throw new Error(`PPCT Khối ${grade}${opts.semester ? ' học kì ' + opts.semester : ''} chưa có tiết nào để xuất.`);
+    const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const col = i => String.fromCharCode(65 + i);
+    // Kiểu 1: chữ thường; kiểu 2: định dạng Văn bản (@) cho cột "Tiết theo PPCT" và "Tên bài dạy" như hướng dẫn của mẫu.
+    const sheet = (rows, textCols = [], widths = []) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${widths.length ? `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>` : ''}<sheetData>${rows.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => `<c r="${col(ci)}${ri + 1}" t="inlineStr" s="${ri > 0 && textCols.includes(ci) ? 2 : 1}"><is><t xml:space="preserve">${esc(v)}</t></is></c>`).join('')}</row>`).join('')}</sheetData></worksheet>`;
+    const khoi = grade >= 10 ? [10, 11, 12] : [6, 7, 8, 9];
+    const sheets = [
+      ['Sheet1', sheet([['STT', 'Tên khối', 'Tên môn học', 'Tiết theo PPCT', 'Tên bài dạy', 'Thứ tự', 'Học kỳ'], ...data], [3, 4], [6, 11, 12, 15, 72, 8, 8])],
+      ['DM_Khoi', sheet([['STT', 'Tên Khối'], ...khoi.map((k, i) => [String(i + 1), `Khối ${k}`])])],
+      ['DM_MonHoc', sheet([['STT', 'Tên môn học'], ...DM_MON_HOC.map((m, i) => [String(i + 1), m])], [], [6, 26])],
+      ['Huong_Dan', sheet(HUONG_DAN, [], [6, 18, 80, 16])]
+    ];
+    const entries = [
+      { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>` },
+      { name: '_rels/.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+      { name: 'xl/workbook.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map(([n], i) => `<sheet name="${n}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>` },
+      { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+      { name: 'xl/styles.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><sz val="12"/><name val="Times New Roman"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="49" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/></cellXfs></styleSheet>' },
+      ...sheets.map(([, xml], i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: xml }))
+    ];
+    return zipFiles(entries);
+  }
+
   function gradeFromName(name) {
     if (TableFileHelper && typeof TableFileHelper.detectGradeFromFilename === 'function') return TableFileHelper.detectGradeFromFilename(name);
     const m = /(?:tin|khoi|khối|lop|lớp|k)\s*_?(\d{1,2})\b/i.exec(String(name || ''));
@@ -487,5 +559,5 @@
     return { ...result, grade: finalGrade };
   }
 
-  return { parseFile, parseTable, readDocxTables, docxTablesFromXml, readXlsxSheets, rowsToCells, classifyName, splitOutcomes, outcomeKey, periodsOf, markdownRows };
+  return { buildTietXlsx, tietRows, parseFile, parseTable, readDocxTables, docxTablesFromXml, readXlsxSheets, rowsToCells, classifyName, splitOutcomes, outcomeKey, periodsOf, markdownRows };
 });

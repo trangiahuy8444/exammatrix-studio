@@ -3859,6 +3859,8 @@ function ppctImportCard(g){
     <button type="button" class="button" id="ppct-download-excel-sample" style="background:#15803d;color:#fff;border-color:#15803d;padding:6px 12px;font-size:12px;font-weight:700">📊 Tải mẫu PPCT (Excel)</button>
     <button type="button" class="button quiet" id="ppct-download-json-sample" style="color:#0267b1;padding:6px 12px;font-size:12px;font-weight:600">📥 Tải mẫu PPCT (JSON)</button>
     <button type="button" class="button quiet" id="ppct-download-md-sample" style="color:#0267b1;padding:6px 12px;font-size:12px;font-weight:600">📝 Tải mẫu PPCT (Markdown)</button>
+    <button type="button" class="button" id="ppct-export-tiet-1" title="Tạo tệp nhập tiết PPCT (một dòng một tiết) theo mẫu tổ gửi, từ PPCT đang lưu" style="padding:6px 12px;font-size:12px;font-weight:600">📤 Xuất tệp tiết PPCT HK1</button>
+    <button type="button" class="button" id="ppct-export-tiet-2" style="padding:6px 12px;font-size:12px;font-weight:600">📤 Xuất tệp tiết PPCT HK2</button>
     <button type="button" class="button quiet" id="ppct-copy-prompt" style="color:#0267b1;padding:6px 12px;font-size:12px;font-weight:600">📋 Chép Prompt AI chuyển Word → Excel/JSON</button>
   </div>
   <div class="actions"><input type="file" id="ppct-import-file" accept=".xlsx,.xls,.csv,.tsv,.docx,.json,.md,.txt"><button type="button" class="button" id="ppct-import-inspect">Đọc và đối chiếu</button>
@@ -3946,6 +3948,16 @@ function bindPpctImport(g){
  const cancel=$('#ppct-import-cancel');
  if(cancel)cancel.onclick=()=>{store.ppctImport=null;renderPPCT();};
 
+ [1,2].forEach(h=>{const b=$('#ppct-export-tiet-'+h);if(b)b.onclick=()=>{
+   try{
+     const grade=Number(g||store.ppctGrade||9);
+     if(typeof PpctParser==='undefined'||typeof BankStaticExport==='undefined')throw new Error('Bộ xuất tệp chưa nạp xong. Hãy tải lại trang rồi thử lại.');
+     const bytes=PpctParser.buildTietXlsx(lessons(grade),{grade,subject:subject(),semester:h},BankStaticExport.zipFiles);
+     const blob=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`FileMauNhapTietPPCT ${subject()} ${grade} Hk${h}.xlsx`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
+     notify(`Đã tạo tệp tiết PPCT ${subject()} Khối ${grade} học kì ${h}.`);
+   }catch(err){notify(err.message,true);}
+ };});
  const dlExcel = $('#ppct-download-excel-sample');
  if (dlExcel) {
    dlExcel.onclick = () => {

@@ -1854,13 +1854,12 @@
     const g=Number(m.grade)||0;
     const isTx=m.exam_type==='TX';
     const ppctByCode=new Map(lessons(g).map(l=>[l.lesson_code,l]));
-    const electiveSelected=(m.lessons||[]).filter(l=>{
-      const pl=ppctByCode.get(l.lesson_code);
-      return lessonSectionOf(pl||l)==='elective_topic';
-    });
+    const assessed=root.BankCore?.matrixAssessmentLessonCodes(m);
+    const electiveSelected=(m.lessons||[]).filter(l=>assessed?.has(l.lesson_code)&&
+      lessonSectionOf(ppctByCode.get(l.lesson_code)||l)==='elective_topic');
     const parts=[];
     if(!isTx&&electiveSelected.length){
-      parts.push(`<div class="callout error"><strong>⚠️ Vi phạm phạm vi TT 22/2021 (Điều 7, khoản 1):</strong> Kỳ kiểm tra định kỳ (${E(m.exam_type)}) đang chứa ${electiveSelected.length} Chuyên đề lựa chọn (${electiveSelected.map(x=>E(x.lesson_code)).join(', ')}). Gỡ các bài này khỏi ma trận định kỳ. Nếu bài cốt lõi đang bị xếp nhầm, sửa <strong>Phân mục PPCT</strong> rồi kiểm định lại.</div>`);
+      parts.push(`<div class="callout error"><strong>⚠️ Vi phạm phạm vi TT 22/2021 (Điều 7, khoản 1):</strong> Kỳ kiểm tra định kỳ (${E(m.exam_type)}) đang phân câu có điểm cho ${electiveSelected.length} chuyên đề lựa chọn (${electiveSelected.map(x=>E(x.lesson_code)).join(', ')}). Gỡ phân bổ câu của các bài này khỏi ma trận định kỳ. Nếu bài cốt lõi đang bị xếp nhầm, sửa <strong>Phân mục PPCT</strong> rồi kiểm định lại.</div>`);
     }
     return parts.join('');
   }

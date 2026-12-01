@@ -96,12 +96,33 @@ test('khóa ma trận định kỳ khối 10 có bài cốt lõi B1 với chủ 
 
 test('nêu một lỗi kèm đủ mã bài khi ma trận định kỳ chứa nhiều chuyên đề lựa chọn',()=>{
  const d=ynFixture(),m=d.matrices[0];
- for(const [code,name] of [['CD1','Chuyên đề 1: Một'],['CD2','Chuyên đề 2: Hai']]){
-  d.bank.ppct.lessons.push({grade:10,lesson_code:code,lesson_name_source:name,section:'elective_topic'});
+ for(const [index,[code,name]] of [['CD1','Chuyên đề 1: Một'],['CD2','Chuyên đề 2: Hai']].entries()){
+  d.bank.ppct.lessons.push({grade:10,lesson_code:code,lesson_name_source:name,section:'elective_topic',outcomes:[name]});
   m.lessons.push({lesson_code:code,title:name,topic:'Chuyên đề học tập lựa chọn'});
+  m.requirements.push({...m.requirements[0],id:code,lesson_code:code,text:name});
+  m.slots[index].parts[0].requirement_id=code;
  }
  const errors=engine.validateMatrix(m,d.bank.ppct).errors.filter(error=>error.code==='elective_in_periodic');
  assert.equal(errors.length,1);
  assert.match(errors[0].message,/CD1.*CD2/);
  assert.equal(engine.validateMatrix({...m,exam_type:'TX'},d.bank.ppct).errors.some(x=>x.code==='elective_in_periodic'),false);
+});
+
+test('khóa được ma trận định kỳ có chuyên đề tham chiếu nhưng chưa phân câu hoặc điểm', async()=>{
+ const d=ynFixture(),m=d.matrices[0];
+ m.status='draft';
+ d.bank.ppct.lessons.push({grade:10,lesson_code:'CD1',section:'elective_topic',outcomes:['Chuyên đề minh họa']});
+ m.lessons.push({lesson_code:'CD1',title:'Chuyên đề 1',topic:'Chuyên đề học tập'});
+ m.requirements.push({...m.requirements[0],id:'CD-YCCD',lesson_code:'CD1',text:'Chuyên đề minh họa'});
+ const api=require('../public/static-api.js');
+ const body={id:m.id,expected_revision:m.revision,confirmation:{confirmed_by:'Giáo viên mẫu',external_agreement:true}};
+ const env={engine,workflow:require('../public/static-exam-workflow.js')};
+ const result=await api.handle('/api/matrices/lock',body,d,env);
+ assert.equal(result.response.matrix.status,'locked');
+ assert.ok(result.response.matrix.lessons.some(l=>l.lesson_code==='CD1'));
+
+ // Nếu đã phân một câu tính điểm, chuyên đề thuộc phạm vi đánh giá và phải được phát hiện.
+ m.slots[0].parts[0].requirement_id='CD-YCCD';
+ await assert.rejects(api.handle('/api/matrices/lock',body,d,env),error=>
+   error.details?.errors.some(item=>item.code==='elective_in_periodic'&&item.message.includes('CD1')));
 });

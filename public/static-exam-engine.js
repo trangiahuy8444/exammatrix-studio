@@ -171,12 +171,13 @@
     if(!Array.isArray(kinds(m))||!kinds(m).length||kinds(m).some(k=>!KINDS.includes(k)))error('allowed_kinds','allowed_kinds','Danh sách dạng câu không hợp lệ.');
     const ls=new Set(),rs=new Map(),ids=new Set(),partids=new Set(),numbers={};
     const periodicElectives=new Map();
+    const assessedLessons=core.matrixAssessmentLessonCodes(m);
     for(const l of arrays.lessons){
       const ppctLesson=lesson(ppct,m,l.lesson_code);
       if(!text(l.lesson_code)||ls.has(l.lesson_code)||!ppctLesson)error('lesson','lessons','Bài học trùng hoặc không thuộc PPCT đúng môn, khối.');
       if(ppctLesson){
         const sec=lessonSection(ppctLesson,l.lesson_code);
-        if(sec==='elective_topic'){
+        if(sec==='elective_topic'&&assessedLessons.has(l.lesson_code)){
           if(Number.isInteger(m.grade)&&m.grade<10)error('elective_in_thcs','lessons','Cấp THCS không có cụm Chuyên đề học tập lựa chọn (TT 32/2018 & Phụ lục I CV 5512).');
           else if(m.exam_type!=='TX'){
             const name=ppctLesson.lesson_name_source||ppctLesson.lesson_name||l.title;
@@ -191,8 +192,8 @@
     }
     if(periodicElectives.size){
       error('elective_in_periodic','lessons',
-        `Các bài PPCT thuộc cụm chuyên đề học tập: ${[...periodicElectives.values()].join('; ')}. `+
-        'Theo TT 22/2021, Điều 7 khoản 1, hãy gỡ các bài này khỏi ma trận giữa/cuối kỳ hoặc đánh giá riêng theo diện thường xuyên (TX). Nếu phân loại PPCT bị sai, sửa mạch bài ở PPCT rồi kiểm định lại.');
+        `Ma trận giữa/cuối kỳ đang phân câu có điểm cho cụm chuyên đề học tập: ${[...periodicElectives.values()].join('; ')}. `+
+        'Theo TT 22/2021, Điều 7 khoản 1, hãy gỡ phân bổ câu của các bài này hoặc đánh giá riêng theo diện thường xuyên (TX). Nếu phân loại PPCT bị sai, sửa mạch bài ở PPCT rồi kiểm định lại.');
     }
     for(const r of arrays.requirements){if(!text(r.id)||rs.has(r.id))error('requirement_id','requirements','Mã YCCĐ trống hoặc trùng.');rs.set(r.id,r);const l=lesson(ppct,m,r.lesson_code);
       if(!ls.has(r.lesson_code)||!l)error('lesson','requirements','YCCĐ chưa gắn bài đúng môn, khối.');

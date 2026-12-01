@@ -210,3 +210,7 @@ Bước 2 và Bước 3 là phần lớn và rủi ro nhất: một tác nhân l
 3. Gửi 1–2 ma trận Khối 10 của giáo viên khác (Word hoặc Excel) để làm tệp mẫu cho Bước 6.
 4. Rà tệp kết quả kỳ vọng `khdh_tin{8,9,10}_ky_vong.json` ở Bước 1 (một lần).
 5. Tham gia Bước 7.
+
+## Trạng thái (01/12/2026, cuối ngày)
+
+Đã làm Bước 1–6 (commit `0eacaab`, `4a42873`, `b6749b5` và commit cuối ngày). Còn Bước 7: giáo viên nghiệm thu trên dữ liệu thật. Python (`ppct_import.py`, `matrices/import_docx.py`) giữ nguyên vì đã đóng băng; bản Pages là bản chính.

@@ -151,3 +151,9 @@ Hai cách có thể vênh nhau. Ví dụ đề 31 câu (28 câu trắc nghiệm 
 1. Phần năng lực **đúng 1,0 điểm** cho mọi đề, hay cho phép giáo viên đổi (ví dụ 1,5 điểm)?
 2. Với ma trận Khối 8, 10 ghi YCCĐ từng câu: đồng ý cách ở mục 3.4 (ưu tiên đúng YCCĐ, câu lệch YCCĐ phải được giáo viên xác nhận)?
 3. Đề cương in cho học sinh có ghi đáp án hay không (theo `rules/05_de_cuong_on_tap.md` hiện hành)? Kế hoạch này không đổi phần in.
+
+## Trạng thái (01/12/2026, cuối ngày)
+
+- Giáo viên chốt mục 6.1: **đếm theo điểm**, phần năng lực cố định 1 điểm, câu lệch YCCĐ ở Khối 8/10 phải được báo để xác nhận.
+- Đã làm: Bước 1 (`core.questionGroups`), Bước 2 (khung "Nhóm câu" ở Ngân hàng, chỉ xem và lọc), Bước 4 (chế độ 9 + 1 ở cả bộ chọn chặt và linh hoạt, kho luật `R-DIEM-DE-CUONG`). Bước 3 dùng bảng số câu theo ô đã có sẵn ở màn hình Đề cương (tổng tối đa, chia theo bài, bốc ngẫu nhiên).
+- Chưa làm: nhóm câu do giáo viên tự gom (lưu `bank.question_groups`), và Bước 5 nghiệm thu.

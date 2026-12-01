@@ -1,3 +1,11 @@
+## 01/12/2026 — Làm theo kế hoạch đã duyệt: nhập PPCT, nhập ma trận, đề cương 9 + 1
+
+- Gộp nhánh `codex/on-dinh-luong-ra-de-0-2` (hàm lọc câu chung `core.cellEligibility`, đối soát B6) vào `main`; giải xung đột với 3 commit sáng nay.
+- **Nhập PPCT:** bộ đọc chung `public/ppct-parser.js` (Word đọc thẳng XML, gỡ ô gộp; Excel đúng trang tính; CSV/Markdown). Khớp 100% bộ đọc Python trên KHDH Tin 8/9/10 thật. Nhập là hợp nhất có so sánh (`core.ppctImportPlan`), có hoàn tác; tệp "Tiết theo PPCT" của tổ chỉ đối chiếu; xuất được tệp tiết đúng mẫu tổ (khớp tệp tổ 36/36, 34/34 tiết); `core.ppctIntegrity` báo thiếu tiết, thiếu tiết kiểm tra, YCCĐ lẫn mã NLS, câu hỏi mồ côi. Lịch kiểm tra mặc định theo kế hoạch KTĐG 01/12 (tuần 10/16/26/31, phạm vi bài lấy từ YCCĐ).
+- **Nhập ma trận của giáo viên khác:** `public/matrix-import.js` đọc Word ma trận + đặc tả ngay trên trình duyệt; `core.reconcileMatrixImport` ghép bài theo số bài/tên bài (ma trận GK1 Khối 10 thật: 8/8 bài đúng, trước đây "3. Thực hành…" bị gán Bài 3), YCCĐ ba mức, bước xác nhận bắt buộc.
+- **Đề cương, đề thi:** chế độ `similarity_mode: 'points'` (mặc định): đúng 9 điểm từ đề cương, 1 điểm năng lực ngoài đề cương (`core.pickAbilitySlots`), ở cả bộ chọn chặt và linh hoạt; kho luật thêm `R-DIEM-DE-CUONG`. Ngân hàng có khung "Nhóm câu theo Bài × Mức độ × Dạng".
+- Kiểm thử: Node tĩnh 277/277, Python 458 (1 bỏ qua), Django 113. Chrome (bản Pages chạy cục bộ, chưa đăng nhập): nhập KHDH Tin 10, tệp tiết, ma trận GK1 Khối 10, khung nhóm câu. **Chưa nghiệm thu với dữ liệu thật của giáo viên** (Bước 7). Chưa làm: nhóm câu do giáo viên tự gom.
+
 ## 01/12/2026 — Kế hoạch sửa nhập PPCT, ghép YCCĐ ma trận, đề cương theo nhóm
 
 - Tái hiện trên tệp thật: đọc Excel "Tiết theo PPCT" của tổ ra 48 "bài" là tên môn (đọc nhầm trang `DM_MonHoc`); nhập KHDH Tin 10 bằng Word trên Pages mất cả 4 tiết kiểm tra do ô gộp; YCCĐ mất dấu chấm cuối; nhập ma trận Excel/Markdown luôn gán YCCĐ đầu tiên của bài. KHDH, kế hoạch KTĐG của tổ (01/12/2026) và ngân hàng bản 28/10 khớp nguyên văn với nhau.

@@ -32,6 +32,7 @@
     DANG_CAU_THCS: 'Quy ước của tổ: THCS dùng nhiều lựa chọn và tự luận (docs/BOI_CANH.md; danh sách dạng câu THCS còn chờ tổ xác nhận)',
     DE_CUONG_90: 'Quy tắc trường rules/01_phan_cong_va_bien_soan_de.md (90% đề lấy từ hoặc bám sát đề cương ôn tập)',
     TI_LE_DANG: 'Quyết định giáo viên 25/11/2026: tỉ lệ đề cương theo từng dạng',
+    DE_CUONG_THEO_DIEM: 'Quyết định giáo viên 01/12/2026 (docs/BOI_CANH.md mục 4): đếm tỉ lệ đề cương theo điểm, đúng 9 điểm từ đề cương và 1 điểm năng lực ngoài đề cương',
     PHU_YCCD: 'Quyết định giáo viên 26/10/2026 (docs/BOI_CANH.md mục 4): tiêu chí đề cương phủ YCCĐ 100%',
     CAU_DA_DUYET: 'Quyết định giáo viên 26/10/2026 (docs/BOI_CANH.md mục 4): đề chính thức chỉ dùng câu đã duyệt',
     KHONG_TRUNG: 'Bất biến nghiệp vụ (docs/THIET_KE.md): đề không có câu trùng',
@@ -102,6 +103,10 @@
       cach_sua: { hanh_dong: 'mo_doi_chieu_de_cuong', nhan: 'Điều chỉnh tỉ lệ đề cương', mo_ta: 'Mở khung Đối chiếu & điều chỉnh đề cương để bổ sung câu của đề vào đề cương.' },
       neu: [['?d', 'co_de_cuong', true], ['?d', 'so_cau_trong_de_cuong', '?x'], ['?d', 'so_cau_can_tu_de_cuong', '?y'], { thu: 'lt', a: '?x', b: '?y' }, ['?d', 'so_cau', '?n']],
       vi_pham: 'Mới có {?x}/{?n} câu lấy từ đề cương; cần ít nhất {?y} câu.' },
+    { id: 'R-DIEM-DE-CUONG', muc: 'chan', ma_cu: 'revision_criterion', can_cu: [CAN_CU.DE_CUONG_90, CAN_CU.DE_CUONG_THEO_DIEM],
+      cach_sua: { hanh_dong: 'mo_doi_chieu_de_cuong', nhan: 'Điều chỉnh phần đề cương theo điểm', mo_ta: 'Đổi câu để phần lấy từ đề cương đúng số điểm yêu cầu, phần còn lại là câu năng lực ngoài đề cương.' },
+      neu: [['?d', 'co_de_cuong', true], ['?d', 'diem_trong_de_cuong', '?x'], ['?d', 'diem_can_tu_de_cuong', '?y'], { thu: 'ne', a: '?x', b: '?y' }, ['?d', 'diem_nang_luc', '?z']],
+      vi_pham: 'Phần lấy từ đề cương đang là {?x} điểm; cần đúng {?y} điểm, {?z} điểm còn lại là câu năng lực ngoài đề cương.' },
     { id: 'R-TI-LE-DANG', muc: 'chan', ma_cu: 'revision_criterion', can_cu: [CAN_CU.TI_LE_DANG, CAN_CU.DE_CUONG_90],
       cach_sua: { hanh_dong: 'mo_doi_chieu_de_cuong', nhan: 'Điều chỉnh tỉ lệ đề cương theo dạng', mo_ta: 'Mở khung Đối chiếu để bổ sung đủ câu từng dạng vào đề cương.' },
       neu: [['?d', 'can_tu_de_cuong_dang', '?x'], ['?x', 'dang', '?t'], ['?x', 'dang_ten', '?ten'], ['?x', 'can', '?n'], ['?x', 'co', '?m'], ['?x', 'tong', '?tong'], { thu: 'lt', a: '?m', b: '?n' }],
@@ -463,7 +468,15 @@
           ? core.requiredRevisionCount(qs.length, threshold)
           : (qs.length <= 0 || threshold <= 0 ? 0 : (threshold >= 100 ? qs.length : Math.min(qs.length, Math.ceil(qs.length * threshold / 100 - 1e-9)))))
         : Math.ceil(qs.length * threshold / 100);
-      F.push([d, 'so_cau_trong_de_cuong', inRev], [d, 'so_cau_can_tu_de_cuong', reqTotal]);
+      if (e.similarity_mode === 'points') {
+        // Đếm theo điểm (quyết định giáo viên 01/12/2026): đúng (tổng − năng lực) điểm lấy từ đề cương.
+        const total = qs.reduce((n, q) => n + (Number(q?.points) || 0), 0);
+        const inPts = qs.reduce((n, q) => n + (revKeys.has(contentKey(q)) ? (Number(q?.points) || 0) : 0), 0);
+        const want = Math.round((total - Number(e.ability_points ?? 1)) * 100) / 100;
+        F.push([d, 'diem_trong_de_cuong', Math.round(inPts * 100) / 100], [d, 'diem_can_tu_de_cuong', want], [d, 'diem_nang_luc', Number(e.ability_points ?? 1)]);
+      } else {
+        F.push([d, 'so_cau_trong_de_cuong', inRev], [d, 'so_cau_can_tu_de_cuong', reqTotal]);
+      }
       const typeTargets = rev?.coverage_targets || e?.coverage_targets || null;
       if (typeTargets && typeof typeTargets === 'object') {
         const countsByType = {};

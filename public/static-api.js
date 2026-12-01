@@ -181,7 +181,7 @@
    const seedStr=String(opts.seed??'');
    const seedKey=q=>String(engine?.jsonDigest?engine.jsonDigest(seedStr+':'+q.id):q.id);
    const pct=Number.isFinite(Number(opts.percent))?Math.max(0,Math.min(100,Number(opts.percent))):90;
-   const simMode=opts.similarity_mode==='exact'?'exact':'min';
+   const simMode=opts.similarity_mode==='points'?'points':(opts.similarity_mode==='exact'?'exact':'min');
    const typeTargets=opts.type_targets||opts.revision?.coverage_targets||null;
    const typeCounts=opts.type_counts||opts.revision?.coverage_counts||null;
    const overallOpt=opts.revision?.overall_target_percent??null;
@@ -226,6 +226,18 @@
      }).filter(Boolean).sort((a,b)=>unmatchedFirst(a,b)||(b.lv-a.lv)||(b.idx-a.idx));
      outCandidatesT.slice(0,diffT).forEach(x=>outsideIdxSet.add(x.idx));
     });
+   }else if(simMode==='points'&&revQs.length){
+    // Đúng (10 − năng lực) điểm từ đề cương: chọn các vị trí "năng lực" ngoài đề cương có tổng đúng bằng số điểm năng lực.
+    const lvName=lv=>normLevel(lv);
+    const items=flexSlots.map((entry,idx)=>{
+     if(!(entry.candidates||[]).some(q=>!inRev(q)))return null;
+     const srcCell=(entry.requirements&&entry.requirements[0])||entry.cell||{};
+     return {idx,points:(entry.slot?.parts||[]).reduce((n,pt)=>n+(Number(pt.points)||0),0),level:lvName(srcCell.level),kind:entry.slot?.kind};
+    }).filter(Boolean);
+    const coreP=root.BankCore||(typeof require==='function'?require('./core.js'):null);
+    const pick=coreP?.pickAbilitySlots?coreP.pickAbilitySlots(items,opts.ability_points??1):null;
+    if(pick)pick.forEach(i=>outsideIdxSet.add(i));
+    else if(Array.isArray(opts.warnings))opts.warnings.push(`Không chọn được các câu ngoài đề cương có tổng đúng ${String(opts.ability_points??1).replace('.',',')} điểm: ngân hàng chưa có câu ngoài đề cương ở các ô phù hợp. Hãy bớt câu đề cương ở một ô Vận dụng/Tự luận hoặc soạn thêm câu.`);
    }else if(simMode==='exact'){
     const targetInRev=revQs.length?Math.round(flexSlots.length*pct/100):0;
     const diffCount=revQs.length?Math.max(0,flexSlots.length-targetInRev):0;
@@ -1321,6 +1333,7 @@
     ...(rev?.coverage_targets?{coverage_targets:clone(rev.coverage_targets)}:{}),
     similarity_target_percent:Number(genPayload.similarity_percent??rev?.overall_target_percent??90),
     similarity_mode:genPayload.similarity_mode||'exact',
+    ...(genPayload.similarity_mode==='points'?{ability_points:Number(genPayload.ability_points??1)}:{}),
     scoring_policy:clone(targetMatrix?.scoring_policy||{yn_table:{'0':'0','1':'0.1','2':'0.25','3':'0.5','4':'1'},rounding:mType==='TX'?'half_up_integer':'half_up_1dp',blank_counts_as:'wrong'}),
     allowed_kinds:clone(targetMatrix?.allowed_kinds||[...new Set(selectedQuestions.map(q=>q.type))]),
     validation_note:note
@@ -1396,13 +1409,14 @@
    }
    if(path==='/api/exams/generate'&&p.flexible===true){
     const flexSlots=resolveFlexSource(genPayload,p,targetMatrix);
+    const flexWarnings=[];
     const rev=genPayload.revision_id?own(find(data.revisions,genPayload.revision_id)):null;
     if(rev&&Number(rev.grade)!==Number(genPayload.grade))fail('Đề cương phải cùng khối, môn và kì kiểm tra.');
-    const pickedQuestions=assignFlexibleSlots(flexSlots,{verifiedRank:p.prefer_verified===true?engine.verifiedQuestionRank(data.exams,{subject,grade:genPayload.grade}):undefined,revision:rev,seed:genPayload.seed,percent:genPayload.similarity_percent??rev?.similarity_target_percent??90,type_targets:genPayload.type_targets||rev?.coverage_targets||null,similarity_mode:genPayload.similarity_mode||'exact'});
+    const pickedQuestions=assignFlexibleSlots(flexSlots,{verifiedRank:p.prefer_verified===true?engine.verifiedQuestionRank(data.exams,{subject,grade:genPayload.grade}):undefined,revision:rev,seed:genPayload.seed,percent:genPayload.similarity_percent??rev?.similarity_target_percent??90,type_targets:genPayload.type_targets||rev?.coverage_targets||null,similarity_mode:genPayload.similarity_mode||'exact',ability_points:Number(genPayload.ability_points??1),warnings:flexWarnings});
     const dup=findRecentDuplicateExam(data.exams,genPayload,targetMatrix,pickedQuestions.map(q=>q.id));
     if(dup)return result({exam:dup,exams:data.exams},false);
     const exam=assembleFlexibleExam({targetMatrix,blueprint:p.blueprint,flexSlots,pickedQuestions,genPayload,rev});
-    put(data.exams,exam);return result({exam,exams:data.exams},true);
+    put(data.exams,exam);return result({exam,exams:data.exams,warnings:[...new Set(flexWarnings)]},true);
    }
    // "Bám sát" (mặc định): đúng tỉ lệ đề cương, phần còn lại lấy ngoài đề cương. Ngân hàng không đủ câu ngoài đề cương thì tạo theo "tối thiểu" và báo rõ.
    let exam,simWarn=[];
@@ -1453,10 +1467,10 @@
      createdRev={id:id('REV'),title:genPayload.title.trim()+' — Đề cương',grade:Number(genPayload.grade),subject_name:genPayload.subject_name||subject,exam_type:genPayload.exam_type,lessons:scope,status:'drafting',similarity_target_percent:genPayload.similarity_percent??90,created_at:now(),updated_at:now(),question_ids:revIds,questions:revQs,question_count:revQs.length};
      revision=createdRev;
     }
-    const setId=id('SET'),exams=[];
+    const setId=id('SET'),exams=[],flexWarnings=[];
     for(let n=0;n<count;n++){
      const examSeed=String(genPayload.seed??'')+':'+n;
-     const pickedQuestions=assignFlexibleSlots(flexSlots,{verifiedRank:p.prefer_verified===true?engine.verifiedQuestionRank(data.exams,{subject,grade:genPayload.grade}):undefined,revision,seed:examSeed,percent:genPayload.similarity_percent??revision?.similarity_target_percent??90,type_targets:genPayload.type_targets||revision?.coverage_targets||null,similarity_mode:genPayload.similarity_mode||'exact'});
+     const pickedQuestions=assignFlexibleSlots(flexSlots,{verifiedRank:p.prefer_verified===true?engine.verifiedQuestionRank(data.exams,{subject,grade:genPayload.grade}):undefined,revision,seed:examSeed,percent:genPayload.similarity_percent??revision?.similarity_target_percent??90,type_targets:genPayload.type_targets||revision?.coverage_targets||null,similarity_mode:genPayload.similarity_mode||'exact',ability_points:Number(genPayload.ability_points??1),warnings:flexWarnings});
      const exam=assembleFlexibleExam({targetMatrix,blueprint:p.blueprint,flexSlots,pickedQuestions,genPayload:{...genPayload,title:genPayload.title.trim()+` — Đề ${n+1}`,exam_code:String(101+n),seed:examSeed},rev:revision});
      exam.exam_set={id:setId,index:n+1,count};
      exams.push(exam);
@@ -1468,7 +1482,8 @@
     const shared=exams.some((e,i)=>exams.slice(i+1).some(other=>e.questions.some(q=>other.questions.some(x=>x.id===q.id))));
     return result({exams,exams_all:data.exams,revisions:data.revisions,revision,revision_size:revision.questions.length,
      outside_per_exam:exams[0].questions.filter(q=>!revIdSet.has(q.id)).length,
-     warnings:shared?['Các đề trong bộ có dùng chung câu; hãy xem báo cáo so sánh trước khi chọn dùng.']:[]},true);
+     outside_points_per_exam:Math.round(exams[0].questions.filter(q=>!revIdSet.has(q.id)).reduce((n,q)=>n+(Number(q.points)||0),0)*100)/100,
+     warnings:[...(shared?['Các đề trong bộ có dùng chung câu; hãy xem báo cáo so sánh trước khi chọn dùng.']:[]),...new Set(flexWarnings)]},true);
    }
    let revision=p.revision_id?own(find(data.revisions,p.revision_id)):null;
    if(!revision){const plan=engine.proposeRevision(data,{...p,subject_name:subject,counts:p.revision_counts,total:p.revision_total});revision=saveRevision({title:p.title+' — Đề cương',grade:p.grade,question_ids:plan.question_ids});}

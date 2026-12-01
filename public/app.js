@@ -321,25 +321,8 @@ function ppctLessonFields(l) {
   };
 }
 function normalizePpctSection(lessonOrSection, lessonCode = '', lessonName = '', topic = '') {
-  const isObj = lessonOrSection && typeof lessonOrSection === 'object';
-  const raw = String(isObj ? (lessonOrSection.section || '') : (lessonOrSection || '')).trim().toLowerCase();
-  if (['core', 'elective_topic', 'review', 'assessment'].includes(raw)) return raw;
-  if (['chuyen_de', 'chuyên đề', 'special_topic', 'elective', 'chuyen_de_hoc_tap', 'cdht'].includes(raw)) return 'elective_topic';
-  if (['on_tap', 'ôn tập', 'luyen_tap', 'luyện tập'].includes(raw)) return 'review';
-  if (['kiem_tra', 'kiểm tra', 'danh_gia', 'đánh giá', 'periodic'].includes(raw)) return 'assessment';
-  const code = String(isObj ? (lessonOrSection.lesson_code || '') : lessonCode).trim();
-  const name = String(isObj ? (lessonOrSection.lesson_name_source || lessonOrSection.lesson_name || lessonOrSection.name || '') : lessonName).trim();
-  const tp = String(isObj ? (lessonOrSection.topic_source || lessonOrSection.topic || '') : topic).trim();
-  if (/^(?:CD|CĐ)\d/i.test(code) || /^\s*Chuyên\s*đề\b/i.test(name) || /chuyên\s*đề\s*học\s*tập|chuyên\s*đề\s*lựa\s*chọn/i.test(tp)) {
-    return 'elective_topic';
-  }
-  if (/^KT(?:GK|CK)[12]$/i.test(code) || /^\s*Kiểm\s*tra\s*(?:giữa|cuối)?\s*h?[kìỳ]/i.test(name)) {
-    return 'assessment';
-  }
-  if (/^(?:OT|LT)(?:_HK[12])?(?:_\d+)?$/i.test(code) || /^\s*(?:Ôn\s*tập|Luyện\s*tập)\b/i.test(name)) {
-    return 'review';
-  }
-  return 'core';
+  return C.ppctLessonSection(lessonOrSection && typeof lessonOrSection === 'object' ? lessonOrSection :
+    {section:lessonOrSection,lesson_code:lessonCode,lesson_name_source:lessonName,topic_source:topic});
 }
 function detectPpctOrientation(text = '') {
   const low = String(text || '').trim().toLowerCase().replace(/_/g, ' ');

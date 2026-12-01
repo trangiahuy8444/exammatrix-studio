@@ -82,3 +82,26 @@ test('Đúng/Sai sau khi "Tách mục tiêu theo từng câu hỏi" (mỗi ý m�
  const e=engine.generateExam(d,ynPayload);assert.equal(e.questions.filter(q=>q.type==='YN').length,4);assert.equal(e.total_points,10);
  m.requirements.find(r=>r.id==='R2-Y0d').level='Vận dụng';assert.equal(engine.validateMatrix(m,d.bank.ppct).exam_supported,false);
 });
+
+test('khóa ma trận định kỳ khối 10 có bài cốt lõi B1 với chủ đề có cụm từ Chuyên đề học tập', async()=>{
+ const d=ynFixture(),m=d.matrices[0];
+ m.status='draft';
+ Object.assign(d.bank.ppct.lessons[0],{lesson_name_source:'Chuyên đề 1: Dữ liệu',topic_source:'Dữ liệu và thông tin — liên hệ chuyên đề học tập'});
+ const api=require('../public/static-api.js');
+ const result=await api.handle('/api/matrices/lock',{id:m.id,expected_revision:m.revision,
+  confirmation:{confirmed_by:'Giáo viên mẫu',external_agreement:true}},d,
+  {engine,workflow:require('../public/static-exam-workflow.js')});
+ assert.equal(result.response.matrix.status,'locked');
+});
+
+test('nêu một lỗi kèm đủ mã bài khi ma trận định kỳ chứa nhiều chuyên đề lựa chọn',()=>{
+ const d=ynFixture(),m=d.matrices[0];
+ for(const [code,name] of [['CD1','Chuyên đề 1: Một'],['CD2','Chuyên đề 2: Hai']]){
+  d.bank.ppct.lessons.push({grade:10,lesson_code:code,lesson_name_source:name,section:'elective_topic'});
+  m.lessons.push({lesson_code:code,title:name,topic:'Chuyên đề học tập lựa chọn'});
+ }
+ const errors=engine.validateMatrix(m,d.bank.ppct).errors.filter(error=>error.code==='elective_in_periodic');
+ assert.equal(errors.length,1);
+ assert.match(errors[0].message,/CD1.*CD2/);
+ assert.equal(engine.validateMatrix({...m,exam_type:'TX'},d.bank.ppct).errors.some(x=>x.code==='elective_in_periodic'),false);
+});

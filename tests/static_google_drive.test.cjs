@@ -515,6 +515,7 @@ test('PPCT import preview normalizes all 7 KHDH columns, Markdown table, save-le
 
   const sandbox = {
     store: { ppctImport: { report: previewReport } },
+    C: core,
     esc: core.escapeHtml
   };
   vm.runInNewContext(
@@ -806,6 +807,7 @@ test('PPCT THPT & THCS: parsePpctFromMarkdown multi-table, ppctImportCard compli
       ppctGrade: 10,
       ppctSubject: 'Tin học'
     },
+    C: core,
     esc: core.escapeHtml
   };
   vm.runInNewContext(

@@ -1795,13 +1795,8 @@
   const qs=s=>ui.container.querySelector(s);
   const lessons=grade=>(Array.isArray(ui.ctx?.ppct?.lessons) ? ui.ctx.ppct.lessons : []).filter(l=>Number(l.grade)===Number(grade));
   function lessonSectionOf(l){
-    const raw=String(l?.section||'').trim().toLowerCase();
-    if(['core','elective_topic','review','assessment'].includes(raw))return raw;
-    const code=String(l?.lesson_code||'').trim(),name=String(l?.lesson_name_source||l?.lesson_name||'').trim(),tp=String(l?.topic_source||l?.topic||'').trim();
-    if(/^(?:CD|CĐ)\d/i.test(code)||/^\s*Chuyên\s*đề\b/i.test(name)||/chuyên\s*đề/i.test(tp))return 'elective_topic';
-    if(/^KT(?:GK|CK)[12]$/i.test(code)||/^\s*Kiểm\s*tra\b/i.test(name))return 'assessment';
-    if(/^(?:OT|LT)(?:_HK[12])?(?:_\d+)?$/i.test(code)||/^\s*(?:Ôn\s*tập|Luyện\s*tập)\b/i.test(name))return 'review';
-    return 'core';
+    const core=root.BankCore||(typeof module==='object'&&module.exports?require('./core.js'):null);
+    return core?.ppctLessonSection(l)||'core';
   }
   function selectableLessons(grade,examType=ui.editing?.exam_type,keepCodes=[]){
     const keep=new Set(Array.isArray(keepCodes)?keepCodes:[]);
@@ -1865,7 +1860,7 @@
     });
     const parts=[];
     if(!isTx&&electiveSelected.length){
-      parts.push(`<div class="callout error"><strong>⚠️ Vi phạm phạm vi TT 22/2021 (Điều 7, khoản 1):</strong> Kỳ kiểm tra định kỳ (${E(m.exam_type)}) đang chứa ${electiveSelected.length} Chuyên đề lựa chọn (${electiveSelected.map(x=>E(x.lesson_code)).join(', ')}). Hãy chuyển sang kỳ <strong>Thường xuyên (TX)</strong> hoặc gỡ các Chuyên đề khỏi ma trận định kỳ.</div>`);
+      parts.push(`<div class="callout error"><strong>⚠️ Vi phạm phạm vi TT 22/2021 (Điều 7, khoản 1):</strong> Kỳ kiểm tra định kỳ (${E(m.exam_type)}) đang chứa ${electiveSelected.length} Chuyên đề lựa chọn (${electiveSelected.map(x=>E(x.lesson_code)).join(', ')}). Gỡ các bài này khỏi ma trận định kỳ. Nếu bài cốt lõi đang bị xếp nhầm, sửa <strong>Phân mục PPCT</strong> rồi kiểm định lại.</div>`);
     }
     return parts.join('');
   }

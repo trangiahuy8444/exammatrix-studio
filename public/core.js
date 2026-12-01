@@ -1519,6 +1519,30 @@ function syncEditedQuestionsFromSheet(sheet,record){
     if(!record||typeof record!=='object')return null;
     return record.created_at||record.createdAt||record.audit?.[0]?.at||record.updated_at||null;
   }
-  const api={formatDateTime,createdAtOf,inAppBrowserName,syncOutcomeIds,normalizeOutcomeIds,questionKeys,questionRelation,RELATION_LABELS,textSimilarity,questionBigrams,VI_STOPWORDS,parsePrerequisite,detectPrerequisiteCycle,requiredRevisionCount,computeRevisionPlan,outcomeIdPrefix,lessonOutcomeIds,assignOutcomeIds,resolveOutcome,suggestOutcomes,kyStepperModel,dossierStatus,permutationAnswerKey,questionQualityWarnings,questionTextBlocks,questionTextHtml,insertQuestionTemplate,levelAfterTypeChange,cognitiveLevels,levelOptions,examDraftKey,cleanExamDraft,saveExamDraft,loadExamDraft,screenGuide,SCREEN_GUIDES,reviewFiltersForCell,nextKttxNumber,convertKttxScoreTo10,examStatusOf,examActions,examEditable,reviewQueue,reviewStatusOf,reviewKeyAction,stepIndex,checklistMissing,reviewProgress,mcExplanations,shortAnswerOf,syncEditedQuestionsFromSheet,scopedUrl,contextGrades,courseLessons,normalize,jsonHeaders,formatStoragePrefix,filterQuestions,blueprintSummary,matrixCellCoverage,cellMatches,distributeCountsByLesson,distributeCounts,sourceTemplateRequired,templateBlocked,revisionIds,escapeHtml,DocFormatter,uiConfirm,uiPrompt,uiMultiPrompt};
+  function ppctLessonSection(lesson) {
+    const normalize = value => String(value ?? '').normalize('NFC').trim().toLowerCase();
+    const section = normalize(lesson?.section);
+    if (['core', 'elective_topic', 'review', 'assessment'].includes(section)) return section;
+    if (['chuyen_de', 'chuyên đề', 'special_topic', 'elective', 'chuyen_de_hoc_tap', 'cdht'].includes(section)) return 'elective_topic';
+    if (['on_tap', 'ôn tập', 'luyen_tap', 'luyện tập'].includes(section)) return 'review';
+    if (['kiem_tra', 'kiểm tra', 'danh_gia', 'đánh giá', 'periodic'].includes(section)) return 'assessment';
+
+    const code = normalize(lesson?.lesson_code);
+    if (/^(?:cd|cđ)\d/.test(code)) return 'elective_topic';
+    if (/^kt(?:gk|ck)[12]$/.test(code)) return 'assessment';
+    if (/^(?:ot|lt)(?:_hk[12])?(?:_\d+)?$/.test(code)) return 'review';
+    // Mã bài cốt lõi cũ vẫn có thể mang chữ “chuyên đề” trong tên hoặc chủ đề.
+    if (/^b\d+[a-z]?$/.test(code)) return 'core';
+
+    const name = normalize(lesson?.lesson_name_source || lesson?.lesson_name || lesson?.title || lesson?.name);
+    const topic = normalize(lesson?.topic_source || lesson?.topic);
+    const electiveHeading = /^(?:(?:mục\s+)?ii\.2\s*[:.·–-]?\s*)?(?:cụm\s+)?chuyên\s+đề\s+(?:học\s+tập|lựa\s+chọn)(?:\s|[.:·–-]|$)/;
+    if (electiveHeading.test(topic) || electiveHeading.test(name) || /^chuyên\s+đề\s+\d+(?:[a-z])?(?:\s|[.:·–-]|$)/.test(name)) return 'elective_topic';
+    if (/^kiểm\s+tra(?:\s|[.:·–-]|$)/.test(name)) return 'assessment';
+    if (/^(?:ôn\s+tập|luyện\s+tập)(?:\s|[.:·–-]|$)/.test(name)) return 'review';
+    return 'core';
+  }
+
+  const api={ppctLessonSection,formatDateTime,createdAtOf,inAppBrowserName,syncOutcomeIds,normalizeOutcomeIds,questionKeys,questionRelation,RELATION_LABELS,textSimilarity,questionBigrams,VI_STOPWORDS,parsePrerequisite,detectPrerequisiteCycle,requiredRevisionCount,computeRevisionPlan,outcomeIdPrefix,lessonOutcomeIds,assignOutcomeIds,resolveOutcome,suggestOutcomes,kyStepperModel,dossierStatus,permutationAnswerKey,questionQualityWarnings,questionTextBlocks,questionTextHtml,insertQuestionTemplate,levelAfterTypeChange,cognitiveLevels,levelOptions,examDraftKey,cleanExamDraft,saveExamDraft,loadExamDraft,screenGuide,SCREEN_GUIDES,reviewFiltersForCell,nextKttxNumber,convertKttxScoreTo10,examStatusOf,examActions,examEditable,reviewQueue,reviewStatusOf,reviewKeyAction,stepIndex,checklistMissing,reviewProgress,mcExplanations,shortAnswerOf,syncEditedQuestionsFromSheet,scopedUrl,contextGrades,courseLessons,normalize,jsonHeaders,formatStoragePrefix,filterQuestions,blueprintSummary,matrixCellCoverage,cellMatches,distributeCountsByLesson,distributeCounts,sourceTemplateRequired,templateBlocked,revisionIds,escapeHtml,DocFormatter,uiConfirm,uiPrompt,uiMultiPrompt};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else{root.BankCore=api;root.DocFormatter=DocFormatter;root.uiConfirm=uiConfirm;root.uiPrompt=uiPrompt;root.uiMultiPrompt=uiMultiPrompt;}
 })(typeof window!=='undefined'?window:globalThis);

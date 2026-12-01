@@ -36,15 +36,7 @@
     return {subject_name:name||'Tin học',allowed_grades:[6,7,8,9,10,11,12],school_profile:true,minimum_revision_percent:90,competencies:comps};
   }
   function lessonSection(ppctLesson, code=''){
-    const raw=String(ppctLesson?.section||'').trim().toLowerCase();
-    if(['core','elective_topic','review','assessment'].includes(raw))return raw;
-    const c=String(code||ppctLesson?.lesson_code||'').trim();
-    const n=String(ppctLesson?.lesson_name_source||ppctLesson?.lesson_name||'').trim();
-    const t=String(ppctLesson?.topic_source||ppctLesson?.topic||'').trim();
-    if(/^(?:CD|CĐ)\d/i.test(c)||/^\s*Chuyên\s*đề\b/i.test(n)||/chuyên\s*đề\s*học\s*tập|chuyên\s*đề\s*lựa\s*chọn/i.test(t))return 'elective_topic';
-    if(/^KT(?:GK|CK)[12]$/i.test(c)||/^\s*Kiểm\s*tra\b/i.test(n))return 'assessment';
-    if(/^(?:OT|LT)(?:_HK[12])?(?:_\d+)?$/i.test(c)||/^\s*(?:Ôn\s*tập|Luyện\s*tập)\b/i.test(n))return 'review';
-    return 'core';
+    return core.ppctLessonSection({...ppctLesson,lesson_code:code||ppctLesson?.lesson_code});
   }
   const obj = x => !!x && typeof x === 'object' && !Array.isArray(x);
   const list = x => Array.isArray(x) ? x : [];
@@ -178,6 +170,7 @@
     if(Number(m.total_points)!==10)error('total','total_points','Tổng điểm phải bằng 10.');
     if(!Array.isArray(kinds(m))||!kinds(m).length||kinds(m).some(k=>!KINDS.includes(k)))error('allowed_kinds','allowed_kinds','Danh sách dạng câu không hợp lệ.');
     const ls=new Set(),rs=new Map(),ids=new Set(),partids=new Set(),numbers={};
+    const periodicElectives=new Map();
     for(const l of arrays.lessons){
       const ppctLesson=lesson(ppct,m,l.lesson_code);
       if(!text(l.lesson_code)||ls.has(l.lesson_code)||!ppctLesson)error('lesson','lessons','Bài học trùng hoặc không thuộc PPCT đúng môn, khối.');
@@ -185,13 +178,21 @@
         const sec=lessonSection(ppctLesson,l.lesson_code);
         if(sec==='elective_topic'){
           if(Number.isInteger(m.grade)&&m.grade<10)error('elective_in_thcs','lessons','Cấp THCS không có cụm Chuyên đề học tập lựa chọn (TT 32/2018 & Phụ lục I CV 5512).');
-          else if(m.exam_type!=='TX')error('elective_in_periodic','lessons','Cụm chuyên đề học tập không thuộc phạm vi đánh giá định kỳ (TT 22/2021, Điều 7, khoản 1). Chỉ sử dụng cho kiểm tra thường xuyên (TX).');
+          else if(m.exam_type!=='TX'){
+            const name=ppctLesson.lesson_name_source||ppctLesson.lesson_name||l.title;
+            periodicElectives.set(l.lesson_code,name&&name!==l.lesson_code?`${l.lesson_code} – ${name}`:l.lesson_code);
+          }
         }else if(sec==='assessment'||sec==='review'){
           error('lesson_non_instructional','lessons','Dòng Ôn tập / Kiểm tra định kỳ không dùng làm đơn vị kiến thức ra đề trong ma trận.');
         }
       }
       ls.add(l.lesson_code);
       if(!text(l.title)||!text(l.topic))error('lesson_title','lessons','Cần tên bài và chủ đề.');
+    }
+    if(periodicElectives.size){
+      error('elective_in_periodic','lessons',
+        `Các bài PPCT thuộc cụm chuyên đề học tập: ${[...periodicElectives.values()].join('; ')}. `+
+        'Theo TT 22/2021, Điều 7 khoản 1, hãy gỡ các bài này khỏi ma trận giữa/cuối kỳ hoặc đánh giá riêng theo diện thường xuyên (TX). Nếu phân loại PPCT bị sai, sửa mạch bài ở PPCT rồi kiểm định lại.');
     }
     for(const r of arrays.requirements){if(!text(r.id)||rs.has(r.id))error('requirement_id','requirements','Mã YCCĐ trống hoặc trùng.');rs.set(r.id,r);const l=lesson(ppct,m,r.lesson_code);
       if(!ls.has(r.lesson_code)||!l)error('lesson','requirements','YCCĐ chưa gắn bài đúng môn, khối.');

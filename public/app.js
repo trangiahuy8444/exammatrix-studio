@@ -356,7 +356,7 @@ function ppctNumericPeriods(lesson) {
   if (/^\d+$/.test(String(f.duration || '').trim())) return Number(f.duration);
   return 0;
 }
-function validatePpctCompliance(grade, subjectName, items) {
+function validatePpctCompliance(grade, subjectName, items, opts = {}) {
   const g = Number(grade) || 0;
   const subj = String(subjectName || 'Tin học').trim() || 'Tin học';
   const isTin = subj.toLowerCase().includes('tin');
@@ -418,6 +418,10 @@ function validatePpctCompliance(grade, subjectName, items) {
     if (wrongAi.length) {
       alerts.push({ level: 'warn', text: `Mã Giáo dục AI khác Khối ${g} (Phụ lục QĐ 2422/QĐ-BGDĐT): ${wrongAi.slice(0, 6).join(', ')}.` });
     }
+  }
+  if (list.length > 0 && typeof C !== 'undefined' && C.ppctIntegrity) {
+    const integ = C.ppctIntegrity(list, { grade: g, subject: subj, questions: opts.questions || [], expectedWeeks: isTin && g >= 6 && g <= 12 ? undefined : null });
+    alerts.push(...integ.alerts);
   }
   return {
     grade: g,
@@ -3272,7 +3276,7 @@ function renderPPCT(){
  const coreRows = ls.filter(l => normalizePpctSection(l) !== 'elective_topic');
  const electiveRows = ls.filter(l => normalizePpctSection(l) === 'elective_topic');
  const assessmentRows = ls.filter(l => normalizePpctSection(l) === 'assessment');
- const compliance = validatePpctCompliance(g, s, ls);
+ const compliance = validatePpctCompliance(g, s, ls, { questions: store.bank?.questions || [] });
  const isTHPT = Number(g) >= 10;
  const isTin = s.toLowerCase().includes('tin');
 
@@ -3752,6 +3756,14 @@ function parsePpctFromMarkdown(text, defaultGrade) {
   return Array.from(lessonsMap.values());
 }
 
+function ppctTietCompareHtml(r){
+ const c=r.tiet_compare;
+ if(!c)return '';
+ const label={khop:'Khớp',khac_bai:'Khác bài',khac_ten:'Khác tên bài',thieu_trong_ppct:'PPCT chưa có tiết này',thieu_trong_tep:'Tệp không có tiết này'};
+ const bad=c.rows.filter(x=>x.state!=='khop');
+ return `<div class="callout" style="margin-top:10px"><strong>Tệp "Tiết theo PPCT" chỉ dùng để đối chiếu</strong> (không có yêu cầu cần đạt nên không ghi vào PPCT). Khớp <strong>${c.matched}/${c.total}</strong> tiết${bad.length?`, lệch ${bad.length} tiết`:''}.</div>`
+  +(bad.length?`<div class="table-wrap"><table class="ppct-table"><thead><tr><th>Tiết</th><th>Tình trạng</th><th>Trong PPCT</th><th>Trong tệp</th></tr></thead><tbody>${bad.map(x=>`<tr><td>${x.period}</td><td>${esc(label[x.state]||x.state)}</td><td>${esc(x.ppct)}</td><td>${esc(x.file)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="small" style="color:#166534">Tất cả các tiết trong tệp khớp với PPCT đang có.</p>');
+}
 function ppctImportCard(g){
  const imp=store.ppctImport, r=imp&&imp.report;
  const lessonsList=(r&&Array.isArray(r.lessons))?r.lessons:[];
@@ -3760,10 +3772,11 @@ function ppctImportCard(g){
  const issuesList=(r&&Array.isArray(r.issues))?r.issues:[];
  const curSubject = r?.subject_name || store?.selectedSubject || store?.ppctSubject || 'Tin học';
  const previewGrade = Number(gradesList[0] || g || 9);
- const previewCompliance = r ? validatePpctCompliance(previewGrade, curSubject, lessonsList) : null;
+ const previewCompliance = r && r.mode !== 'tiet' ? validatePpctCompliance(previewGrade, curSubject, lessonsList) : null;
  const corePreviewList = lessonsList.filter(x => normalizePpctSection(x) !== 'elective_topic');
  const electivePreviewList = lessonsList.filter(x => normalizePpctSection(x) === 'elective_topic');
  const isHighSchoolView = Number(g) >= 10 || previewGrade >= 10;
+ const hasPpctHistory = (store.bank?.ppct?.history || []).some(h => Number(h.grade) === Number(g) && (h.subject_name || 'Tin học') === curSubject);
 
  const buildPreviewCells = (x) => {
    const f = ppctLessonFields(x);
@@ -3849,8 +3862,13 @@ function ppctImportCard(g){
     <button type="button" class="button quiet" id="ppct-copy-prompt" style="color:#0267b1;padding:6px 12px;font-size:12px;font-weight:600">📋 Chép Prompt AI chuyển Word → Excel/JSON</button>
   </div>
   <div class="actions"><input type="file" id="ppct-import-file" accept=".xlsx,.xls,.csv,.tsv,.docx,.json,.md,.txt"><button type="button" class="button" id="ppct-import-inspect">Đọc và đối chiếu</button>
-  ${r?`<button type="button" class="primary" id="ppct-import-apply" ${sm.new+sm.changed?'':'disabled'}>Xác nhận nhập (${sm.new+sm.changed} mục)</button><button type="button" class="quiet" id="ppct-import-cancel">Hủy</button>`:''}</div>
-  ${r?`<p class="callout">Tệp ${esc(r.filename||'Đã nạp')} · Khối ${gradesList.map(esc).join(', ')} · Đọc được ${corePreviewList.length} mục cốt lõi${electivePreviewList.length ? ` và ${electivePreviewList.length} chuyên đề lựa chọn` : ''} (tổng ${lessonsList.length} mục). Hãy kiểm tra lại nội dung bên dưới trước khi bấm Xác nhận nhập.${sm.conflict ? ` ⚠️ Có ${sm.conflict} mục xung đột sẽ bị bỏ qua.` : ''}</p>
+  ${r&&r.mode!=='tiet'?`<button type="button" class="primary" id="ppct-import-apply" ${sm.new+sm.changed+sm.conflict?'':'disabled'}>Xác nhận nhập (${sm.new} mới · ${sm.changed} thay đổi${sm.conflict?` · ${sm.conflict} xung đột`:''})</button>`:''}${r?`<button type="button" class="quiet" id="ppct-import-cancel">Hủy</button>`:''}
+  ${hasPpctHistory?`<button type="button" class="quiet" id="ppct-import-undo" title="Khôi phục PPCT khối này về trước lần nhập gần nhất">↶ Hoàn tác lần nhập vừa rồi</button>`:''}</div>
+  ${r&&sm.conflict?`<label class="small" style="display:flex;gap:8px;align-items:flex-start;margin:8px 0;padding:10px 12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px"><input type="checkbox" id="ppct-import-keep-used"><span><strong>${sm.conflict} bài xung đột:</strong> tệp mới bỏ YCCĐ mà câu hỏi hoặc ma trận đang dùng. Mặc định giữ nguyên các bài này. Đánh dấu ô này để vẫn cập nhật các bài đó nhưng <strong>giữ lại YCCĐ đang dùng</strong> (không để câu hỏi mất YCCĐ).</span></label>`:''}
+  ${r&&sm.unchanged&&!sm.new&&!sm.changed&&!sm.conflict?`<p class="callout">Không có thay đổi: ${sm.unchanged} bài trong tệp giống hệt PPCT đang có.</p>`:''}
+  ${r&&Array.isArray(r.absent)&&r.absent.length?`<p class="small muted">${r.absent.length} bài có trong PPCT nhưng không có trong tệp sẽ được giữ nguyên: ${r.absent.map(esc).join(', ')}.</p>`:''}
+  ${r&&r.mode==='tiet'?ppctTietCompareHtml(r):''}
+  ${r&&r.mode!=='tiet'?`<p class="callout">Tệp ${esc(r.filename||'Đã nạp')} · Khối ${gradesList.map(esc).join(', ')} · Đọc được ${corePreviewList.length} mục cốt lõi${electivePreviewList.length ? ` và ${electivePreviewList.length} chuyên đề lựa chọn` : ''} (tổng ${lessonsList.length} mục). Hãy kiểm tra lại nội dung bên dưới trước khi bấm Xác nhận nhập.${sm.conflict ? ` ⚠️ Có ${sm.conflict} mục xung đột sẽ bị bỏ qua.` : ''}</p>
   ${renderPpctComplianceBanner(previewCompliance)}
   ${issuesList.length?`<ul class="mx-errors">${issuesList.map(i=>`<li>${esc(i.message||i)}</li>`).join('')}</ul>`:''}
   <div class="table-wrap"><table class="ppct-table ppct-khdh-table"><thead><tr><th class="ppct-col-week">Tuần</th><th class="ppct-col-lesson">Bài học</th><th class="ppct-col-duration">Số tiết</th><th class="ppct-col-ppct">PPCT</th><th class="ppct-col-outcomes">Yêu cầu cần đạt</th><th class="ppct-col-nls">Phát triển năng lực số &amp; AI</th><th class="ppct-col-notes">Ghi chú</th></tr></thead><tbody>${coreRowsHtml || '<tr><td colspan="7" class="empty" style="text-align:center;padding:16px">Không tìm thấy danh mục bài học PPCT trong tệp này. Nếu đây là tệp Đề thi / Ma trận, thầy/cô vui lòng dùng nút "✨ AI Nhập đề" trên thanh trên cùng để nạp câu hỏi vào ngân hàng.</td></tr>'}</tbody></table></div>${electivePreviewBlock}`:""}
@@ -3871,65 +3889,24 @@ function bindPpctImport(g){
    }
 
    const ext = file.name.toLowerCase().split('.').pop();
-
-   // Ưu tiên số 1: Excel (.xlsx, .csv, .tsv)
-   if (ext === 'xlsx' || ext === 'xls' || ext === 'csv' || ext === 'tsv') {
-     if (typeof TableFileHelper !== 'undefined') {
-       const res = await TableFileHelper.readTableFile(file);
-       if (res.type === 'table') {
-         const parsedLessons = TableFileHelper.parsePpctFromRows(res.rows, detectedGrade, subject());
-         if (!parsedLessons.length) {
-           throw new Error(`Không tìm thấy cấu trúc bảng PPCT 7 cột hợp lệ trong tệp ${file.name}. Bấm nút "📊 Tải mẫu PPCT (Excel)" để xem mẫu chuẩn.`);
-         }
-         return { filename: file.name, grade: detectedGrade, subject_name: subject(), json: { lessons: parsedLessons } };
-       }
-     }
-   }
-
-   if(file.name.toLowerCase().endsWith('.json')) {
+   if (ext === 'xls') throw new Error('Định dạng .xls cũ chưa hỗ trợ. Mở tệp bằng Excel, chọn Lưu thành .xlsx rồi thử lại.');
+   if(ext === 'json') {
      return {filename:file.name,grade:detectedGrade,subject_name:subject(),json:JSON.parse(await file.text())};
    }
-
-   if(file.name.toLowerCase().endsWith('.md') || file.name.toLowerCase().endsWith('.txt')) {
-     const text = await file.text();
-     const parsedLessons = parsePpctFromMarkdown(text, detectedGrade);
-     if (!parsedLessons.length) {
-       throw new Error(`Không tìm thấy cấu trúc bảng hoặc danh sách bài học Markdown hợp lệ trong tệp ${file.name}.`);
-     }
-     return {filename:file.name,grade:detectedGrade,subject_name:subject(),json:{lessons:parsedLessons}};
+   if (typeof PpctParser === 'undefined') throw new Error('Bộ đọc PPCT chưa nạp xong. Hãy tải lại trang rồi thử lại.');
+   if (file.size > 8*1024*1024) throw new Error('Tệp PPCT phải nhỏ hơn 8 MB.');
+   // Một bộ đọc chung cho Word KHDH, Excel/CSV và Markdown (public/ppct-parser.js).
+   const isText = ['csv','tsv','txt','md'].includes(ext);
+   const parsed = await PpctParser.parseFile(
+     isText ? { name: file.name, text: await file.text() } : { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) },
+     { grade: fileGrade || detectedGrade, subject: subject() }
+   );
+   if (!parsed.kind || !parsed.lessons.length) {
+     const hint = parsed.sheets?.length ? ` Các trang tính trong tệp: ${parsed.sheets.join(', ')}.` : '';
+     throw new Error(`Không tìm thấy bảng PPCT trong tệp ${file.name}. Bảng cần có dòng tiêu đề gồm "Tuần", "Bài học", "Yêu cầu cần đạt" (KHDH Phụ lục 1) hoặc "Tiết theo PPCT", "Tên bài dạy" (tệp tiết của tổ).${hint}`);
    }
-
-   if(file.size>8*1024*1024)throw new Error('Tệp Word phải nhỏ hơn 8 MB.');
-
-   let extractedText = '';
-   let extractedHtml = '';
-   if (typeof mammoth !== 'undefined' && file.name.toLowerCase().endsWith('.docx')) {
-     try {
-       const ab = await file.arrayBuffer();
-       const resText = await mammoth.extractRawText({ arrayBuffer: ab });
-       extractedText = resText.value || '';
-       const resHtml = await mammoth.convertToHtml({ arrayBuffer: ab });
-       extractedHtml = resHtml.value || '';
-     } catch (e) {
-       console.warn('Lỗi mammoth:', e);
-     }
-   }
-
-   // Nếu tên tệp chưa có, kiểm tra trong nội dung văn bản
-   if (!mGrade && extractedText) {
-     const mTextGrade = extractedText.match(/(?:KHỐI\s*LỚP|KHỐI|LỚP)\s*(\d+)/i);
-     if (mTextGrade && Number(mTextGrade[1]) >= 6 && Number(mTextGrade[1]) <= 12) detectedGrade = Number(mTextGrade[1]);
-   }
-
-   const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});
-   return {
-     filename: file.name,
-     content_base64: base64,
-     extracted_text: extractedText,
-     extracted_html: extractedHtml,
-     grade: detectedGrade,
-     subject_name: subject()
-   };
+   if (parsed.grade && parsed.grade !== detectedGrade) detectedGrade = parsed.grade;
+   return { filename: file.name, grade: detectedGrade, subject_name: subject(), json: { lessons: parsed.lessons }, source_kind: parsed.kind, sheet: parsed.sheet || null, parse_issues: parsed.issues || [] };
  };
  const inspect=$('#ppct-import-inspect');
  if(inspect)inspect.onclick=async()=>{try{const payload=await read();const report=await request('/api/ppct/inspect-import',payload);store.ppctImport={payload,report};renderPPCT();}catch(err){notify(err.message,true);}};
@@ -3940,6 +3917,8 @@ function bindPpctImport(g){
      const result=await request('/api/ppct/apply-import',{
        ...imp.payload,
        lessons: imp.report.lessons,
+       mode: imp.report.mode,
+       keep_used: !!$('#ppct-import-keep-used')?.checked,
        expected_sha256: imp.report.sha256
      });
      if (result.bank && result.bank.ppct && Array.isArray(result.bank.ppct.lessons)) {
@@ -3952,10 +3931,17 @@ function bindPpctImport(g){
        store.bank.ppct.cleared_grades = store.bank.ppct.cleared_grades.filter(x => Number(x) !== store.ppctGrade && x !== `${subject()}:${store.ppctGrade}`);
      }
      renderPPCT();
-     notify(`Đã nhập thành công PPCT Khối ${store.ppctGrade} (${imp.report.lessons.length} bài học)!`);
+     const sm=result.summary||{};
+     notify(`Đã cập nhật PPCT Khối ${store.ppctGrade}: ${sm.new||0} bài mới, ${sm.changed||0} bài thay đổi, ${sm.unchanged||0} bài giữ nguyên${(sm.skipped||[]).length?`, bỏ qua ${sm.skipped.length} bài xung đột (${sm.skipped.join(', ')})`:''}. Có thể bấm "Hoàn tác lần nhập vừa rồi" nếu cần.`);
    }catch(err){
      notify(err.message,true);
    }
+ };
+ const undo=$('#ppct-import-undo');
+ if(undo)undo.onclick=async()=>{
+   const grade=Number(g||store.ppctGrade||9);
+   if(!(await uiConfirm(`Khôi phục PPCT Khối ${grade} về trước lần nhập gần nhất?`)))return;
+   try{const r=await request('/api/ppct/undo-import',{grade,subject_name:subject()});store.bank=r.bank;store.ppctImport=null;renderPPCT();notify(`Đã khôi phục PPCT Khối ${grade} (${r.restored.lessons} bài, bản trước lần nhập ${String(r.restored.at).slice(0,16).replace('T',' ')}).`);}catch(err){notify(err.message,true);}
  };
  const cancel=$('#ppct-import-cancel');
  if(cancel)cancel.onclick=()=>{store.ppctImport=null;renderPPCT();};

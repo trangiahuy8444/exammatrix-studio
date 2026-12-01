@@ -58,6 +58,7 @@ SOURCE_ASSETS = frozenset({
     'static-workspace-backup.js',
     'styles.css',
     'table-file-helper.js',
+    'ppct-parser.js',
     'theme.css',
 })
 

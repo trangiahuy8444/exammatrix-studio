@@ -1166,12 +1166,12 @@ function syncEditedQuestionsFromSheet(sheet,record){
     // 1) Lần lưu đầu không có bản cũ nhưng biểu mẫu đã gửi mã: giữ nguyên.
     if(!previous&&Array.isArray(lesson?.outcome_ids))outs.forEach((t,i)=>{const id=lesson.outcome_ids[i];if(typeof id==='string'&&id&&!used.has(id)){ids[i]=id;used.add(id);}});
     // 2) Trùng chữ.
-    outs.forEach((t,i)=>{if(ids[i])return;const j=prevTexts.findIndex((p,k)=>!used.has(prevIds[k])&&kNorm(p)===kNorm(t));if(j>=0){ids[i]=prevIds[j];used.add(prevIds[j]);}});
+    outs.forEach((t,i)=>{if(ids[i])return;const j=prevTexts.findIndex((p,k)=>!used.has(prevIds[k])&&outcomeKey(p)===outcomeKey(t));if(j>=0){ids[i]=prevIds[j];used.add(prevIds[j]);}});
     // 3) Sửa nhẹ câu chữ.
     outs.forEach((t,i)=>{if(ids[i])return;let best=-1,score=0.6;prevTexts.forEach((p,k)=>{if(used.has(prevIds[k]))return;const s=editSimilarity(p,t);if(s>=score){score=s;best=k;}});if(best>=0){ids[i]=prevIds[best];used.add(prevIds[best]);}});
     // 4) YCCĐ mới.
     outs.forEach((t,i)=>{if(!ids[i]){let id;do{id=prefix+(next++);}while(used.has(id));ids[i]=id;used.add(id);}});
-    const renamed=outs.map((t,i)=>{const k=prevIds.indexOf(ids[i]);return k>=0&&kNorm(prevTexts[k])!==kNorm(t)?{id:ids[i],from:prevTexts[k],to:t}:null;}).filter(Boolean);
+    const renamed=outs.map((t,i)=>{const k=prevIds.indexOf(ids[i]);return k>=0&&outcomeKey(prevTexts[k])!==outcomeKey(t)?{id:ids[i],from:prevTexts[k],to:t}:null;}).filter(Boolean);
     const removed=prevIds.filter(id=>!used.has(id));
     return {outcome_ids:ids,outcome_id_next:next,renamed,removed};
   }
@@ -1181,7 +1181,7 @@ function syncEditedQuestionsFromSheet(sheet,record){
     const id=ref?.id||ref?.learning_outcome_id||ref?.ppct_outcome_id;
     if(id){const i=ids.indexOf(String(id));if(i>=0)return {index:i,id:ids[i],text:outs[i],how:'ma'};}
     const t=ref?.text??ref?.learning_outcome;
-    if(t){const i=outs.findIndex(o=>kNorm(o)===kNorm(t));if(i>=0)return {index:i,id:ids[i],text:outs[i],how:'chu'};}
+    if(t){const i=outs.findIndex(o=>outcomeKey(o)===outcomeKey(t));if(i>=0)return {index:i,id:ids[i],text:outs[i],how:'chu'};}
     const idx=ref?.index??ref?.ppct_outcome_index;
     if(Number.isInteger(idx)&&idx>=0&&idx<outs.length)return {index:idx,id:ids[idx],text:outs[idx],how:'chi_so'};
     return null;
@@ -1219,8 +1219,8 @@ function syncEditedQuestionsFromSheet(sheet,record){
     for(const q of questions){
       if(!q||q.review_status==='archived'||!sameLesson(q,next))continue;
       let id=q.learning_outcome_id&&r.outcome_ids.includes(q.learning_outcome_id)?q.learning_outcome_id:null;
-      if(!id){const k=prevTexts.findIndex(t=>kNorm(t)===kNorm(q.learning_outcome));if(k>=0&&r.outcome_ids.includes(prevIds[k]))id=prevIds[k];}
-      if(!id){const i=outs.findIndex(t=>kNorm(t)===kNorm(q.learning_outcome));if(i>=0)id=r.outcome_ids[i];}
+      if(!id){const k=prevTexts.findIndex(t=>outcomeKey(t)===outcomeKey(q.learning_outcome));if(k>=0&&r.outcome_ids.includes(prevIds[k]))id=prevIds[k];}
+      if(!id){const i=outs.findIndex(t=>outcomeKey(t)===outcomeKey(q.learning_outcome));if(i>=0)id=r.outcome_ids[i];}
       if(!id)continue;
       const text=outs[r.outcome_ids.indexOf(id)];
       if(q.learning_outcome_id!==id||q.learning_outcome!==text){q.learning_outcome_id=id;q.learning_outcome=text;qn++;}
@@ -1239,6 +1239,125 @@ function syncEditedQuestionsFromSheet(sheet,record){
       if(touched)mn++;
     }
     return {lesson:next,renamed:r.renamed,removed:r.removed,questions_updated:qn,matrices_updated:mn};
+  }
+
+  // So khớp chữ YCCĐ: bỏ khác biệt hoa/thường, khoảng trắng, gạch đầu dòng và dấu câu cuối câu.
+  function outcomeKey(t){return String(kText(t)??'').normalize('NFC').toLowerCase().replace(/[\s ]+/g,' ').trim().replace(/^[-–—•+*\s]+/,'').replace(/[\s.;:,!?…]+$/u,'');}
+  function ppctPeriodsOf(lesson){
+    const out=[];
+    for(const o of Array.isArray(lesson?.occurrences)?lesson.occurrences:[]){
+      for(const m of String(o?.ppct_raw||'').matchAll(/(\d+)\s*(?:[-–]\s*(\d+))?/g)){const a=Number(m[1]),b=m[2]?Number(m[2]):a;if(b>=a&&b-a<40)for(let k=a;k<=b;k++)out.push(k);}
+    }
+    return out.sort((a,b)=>a-b);
+  }
+  function outcomeUsage(lesson,id,text,{questions=[],matrices=[]}={}){
+    const key=outcomeKey(text);let q=0,m=0;
+    for(const x of questions){if(!x||x.review_status==='archived'||!sameLesson(x,lesson))continue;if(x.learning_outcome_id?x.learning_outcome_id===id:outcomeKey(x.learning_outcome)===key)q++;}
+    for(const mx of matrices){if(!mx||mx.status==='archived'||Number(mx.grade)!==Number(lesson?.grade)||kSubj(mx)!==kSubj(lesson))continue;
+      if((Array.isArray(mx.requirements)?mx.requirements:[]).some(r=>r&&r.outcome_mode!=='any'&&kNorm(r.lesson_code)===kNorm(lesson.lesson_code)&&r.ppct_outcome_id===id))m++;}
+    return {questions:q,matrices:m};
+  }
+  /**
+   * Nhập PPCT là hợp nhất có so sánh, không ghi đè: so từng bài theo mã bài với PPCT đang có.
+   * - bài mới: thêm; bài đã có: cập nhật, giữ mã YCCĐ cũ cho YCCĐ trùng chữ hoặc sửa nhẹ;
+   * - bài có YCCĐ đang được câu hỏi/ma trận dùng mà tệp mới bỏ đi: 'conflict'. Mặc định bỏ qua bài đó;
+   *   với keepUsed=true thì cập nhật bài nhưng giữ lại các YCCĐ đang dùng (không để câu hỏi mồ côi);
+   * - bài có trong PPCT mà không có trong tệp: giữ nguyên (báo ở `absent`).
+   */
+  function ppctImportPlan(existing,incoming,{questions=[],matrices=[],keepUsed=false}={}){
+    const prevBy=new Map((Array.isArray(existing)?existing:[]).map(l=>[kNorm(l.lesson_code),l]));
+    const summary={new:0,changed:0,unchanged:0,conflict:0},lessons=[];
+    const keys=a=>(Array.isArray(a)?a:[]).map(outcomeKey);
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    for(const inc of Array.isArray(incoming)?incoming:[]){
+      const prev=prevBy.get(kNorm(inc.lesson_code));
+      if(!prev){const r=assignOutcomeIds(inc,null);lessons.push({...inc,outcome_ids:r.outcome_ids,outcome_id_next:r.outcome_id_next,status:'new',changes:[]});summary.new++;continue;}
+      const merged={...prev,...inc,subject_name:prev.subject_name||inc.subject_name,created_at:prev.created_at||inc.created_at};
+      if(!(Array.isArray(inc.outcomes)&&inc.outcomes.length))merged.outcomes=Array.isArray(prev.outcomes)?prev.outcomes.slice():[];
+      const r=assignOutcomeIds(merged,prev);
+      merged.outcome_ids=r.outcome_ids;merged.outcome_id_next=r.outcome_id_next;
+      const prevIds=lessonOutcomeIds(prev),prevOuts=(prev.outcomes||[]).map(kText);
+      const removedUsed=r.removed.map(id=>{const k=prevIds.indexOf(id);const text=prevOuts[k]||'';return {id,text,...outcomeUsage(prev,id,text,{questions,matrices})};}).filter(x=>x.questions+x.matrices>0);
+      const changes=[];
+      const nameOf=l=>String(l.lesson_name_source||l.lesson_name||'').trim();
+      if(nameOf(prev)!==nameOf(merged))changes.push({field:'Tên bài',old:nameOf(prev),new:nameOf(merged)});
+      if(String(prev.topic_source||prev.topic||'').trim()!==String(merged.topic_source||merged.topic||'').trim())changes.push({field:'Chủ đề',old:prev.topic_source||prev.topic||'',new:merged.topic_source||merged.topic||''});
+      if(!same(keys(prev.outcomes),keys(merged.outcomes)))changes.push({field:'Yêu cầu cần đạt',old:prevOuts,new:(merged.outcomes||[]).map(kText)});
+      if(!same(ppctPeriodsOf(prev),ppctPeriodsOf(merged)))changes.push({field:'Tiết PPCT',old:ppctPeriodsOf(prev).join(', '),new:ppctPeriodsOf(merged).join(', ')});
+      const comp=l=>(Array.isArray(l.digital_competencies)?l.digital_competencies:[]).map(x=>String(x).trim()).filter(Boolean);
+      if(!same(comp(prev),comp(merged)))changes.push({field:'Phát triển năng lực số & AI',old:comp(prev),new:comp(merged)});
+      if((prev.section||'core')!==(merged.section||'core'))changes.push({field:'Phân loại',old:prev.section||'core',new:merged.section||'core'});
+      let status=changes.length?'changed':'unchanged',conflict;
+      if(removedUsed.length){
+        status='conflict';
+        conflict={reason:`Tệp mới bỏ ${removedUsed.length} YCCĐ đang được câu hỏi hoặc ma trận dùng.`,outcomes:removedUsed.map(x=>`${x.text} (${x.questions} câu hỏi, ${x.matrices} ma trận)`),removed:removedUsed};
+        if(keepUsed){merged.outcomes=[...(merged.outcomes||[]),...removedUsed.map(x=>x.text)];merged.outcome_ids=[...merged.outcome_ids,...removedUsed.map(x=>x.id)];}
+      }
+      summary[status]++;
+      lessons.push({...merged,status,changes,...(conflict?{conflict}:{})});
+    }
+    const inFile=new Set(lessons.map(l=>kNorm(l.lesson_code)));
+    const absent=(Array.isArray(existing)?existing:[]).filter(l=>!inFile.has(kNorm(l.lesson_code))).map(l=>l.lesson_code);
+    return {lessons,summary,absent};
+  }
+  // Kiểm tra PPCT của một khối sau khi nhập/sửa: tiết liên tục, đủ 4 tiết kiểm tra đúng tuần,
+  // YCCĐ hợp lệ, và câu hỏi trong ngân hàng không bị "mồ côi" (mất bài hoặc mất YCCĐ).
+  function ppctIntegrity(lessons,{questions=[],grade,subject='Tin học',expectedWeeks={KTGK1:10,KTCK1:16,KTGK2:26,KTCK2:31}}={}){
+    const list=(Array.isArray(lessons)?lessons:[]).filter(l=>l&&(grade==null||Number(l.grade)===Number(grade)));
+    const alerts=[];
+    const core=list.filter(l=>(l.section||'core')!=='elective_topic');
+    const seen=new Map();
+    for(const l of core)for(const p of ppctPeriodsOf(l))seen.set(p,[...(seen.get(p)||[]),l.lesson_code]);
+    const nums=[...seen.keys()].sort((a,b)=>a-b),max=nums.length?nums[nums.length-1]:0;
+    const gaps=[];for(let p=1;p<=max;p++)if(!seen.has(p))gaps.push(p);
+    const dups=nums.filter(p=>seen.get(p).length>1).map(p=>`tiết ${p} (${seen.get(p).join(', ')})`);
+    if(gaps.length)alerts.push({level:'warn',code:'ppct_gap',text:`Thiếu tiết PPCT: ${gaps.slice(0,12).join(', ')}${gaps.length>12?'…':''}. Kiểm tra lại dòng bị mất khi nhập.`});
+    if(dups.length)alerts.push({level:'warn',code:'ppct_dup',text:`Một tiết gán cho nhiều bài: ${dups.slice(0,6).join('; ')}.`});
+    const weekOf=l=>{const w=String((l.occurrences||[])[0]?.week_raw||'');const m=/(\d+)/.exec(w);return m?Number(m[1]):null;};
+    const labels={KTGK1:'Kiểm tra giữa HK1',KTCK1:'Kiểm tra cuối HK1',KTGK2:'Kiểm tra giữa HK2',KTCK2:'Kiểm tra cuối HK2'};
+    if(core.length){
+      for(const code of Object.keys(labels)){
+        const l=core.find(x=>kNorm(x.lesson_code)===kNorm(code));
+        if(!l){alerts.push({level:'warn',code:'ppct_assessment_missing',text:`Chưa có tiết ${labels[code]} (${code}) trong PPCT.`});continue;}
+        const w=weekOf(l),want=expectedWeeks&&expectedWeeks[code];
+        if(want&&w&&w!==want)alerts.push({level:'warn',code:'ppct_assessment_week',text:`${labels[code]} đang ở tuần ${w}, kế hoạch kiểm tra đánh giá của tổ ghi tuần ${want}.`});
+      }
+    }
+    const NLS=/(^|\s)\d+\.\d+\.(?:NC|TC|CB)\d|(^|\s)\d+\.C\d\.\d/i;
+    const noOutcome=[],nlsInOutcome=[];
+    for(const l of list){
+      if(!['core','elective_topic',undefined,''].includes(l.section))continue;
+      const outs=(Array.isArray(l.outcomes)?l.outcomes:[]).map(kText).filter(Boolean);
+      if(!outs.length)noOutcome.push(l.lesson_code);
+      if(outs.some(o=>NLS.test(o)))nlsInOutcome.push(l.lesson_code);
+    }
+    if(noOutcome.length)alerts.push({level:'warn',code:'ppct_no_outcome',text:`Bài chưa có YCCĐ: ${noOutcome.join(', ')}.`});
+    if(nlsInOutcome.length)alerts.push({level:'warn',code:'ppct_nls_in_outcome',text:`YCCĐ có lẫn mã năng lực số (thường do đọc lệch cột): ${nlsInOutcome.join(', ')}.`});
+    const qs=(Array.isArray(questions)?questions:[]).filter(q=>q&&q.review_status!=='archived'&&(grade==null||Number(q.grade)===Number(grade))&&kNorm(q.subject_name||'Tin học')===kNorm(subject||'Tin học'));
+    let noLesson=0,noOut=0;const sample=[];
+    for(const q of qs){
+      const l=list.find(x=>kNorm(x.lesson_code)===kNorm(q.lesson_code));
+      if(!l){noLesson++;if(sample.length<5)sample.push(q.lesson_code||'(trống)');continue;}
+      if(!(q.learning_outcome_id||q.learning_outcome))continue;
+      if(!resolveOutcome(l,{id:q.learning_outcome_id,text:q.learning_outcome}))noOut++;
+    }
+    if(noLesson||noOut)alerts.push({level:'warn',code:'ppct_orphan_questions',text:`${noLesson+noOut} câu hỏi mất liên kết với PPCT: ${noLesson} câu có mã bài không còn trong PPCT${sample.length?` (${[...new Set(sample)].join(', ')})`:''}, ${noOut} câu có YCCĐ không còn trong bài.`,count:noLesson+noOut});
+    else if(qs.length&&list.length)alerts.push({level:'ok',code:'ppct_orphan_questions',text:`Tất cả ${qs.length} câu hỏi của khối đều tìm thấy bài và YCCĐ trong PPCT.`,count:0});
+    return {alerts,periods:max,gaps,duplicates:dups};
+  }
+  // Tệp "Tiết theo PPCT" (không có YCCĐ): chỉ đối chiếu từng tiết với PPCT đang có, không ghi.
+  function ppctTietCompare(existing,incoming){
+    const map=list=>{const m=new Map();for(const l of Array.isArray(list)?list:[])for(const p of ppctPeriodsOf(l))m.set(p,l);return m;};
+    const have=map(existing),file=map(incoming),rows=[];
+    const label=l=>l?`${l.lesson_code} · ${String(l.lesson_name_source||l.lesson_name||'').trim()}`:'—';
+    const nameKey=l=>kNorm(String(l?.lesson_name_source||l?.lesson_name||'').replace(/^bài\s+\S+\s*[.:-]\s*/i,''));
+    for(const p of [...new Set([...have.keys(),...file.keys()])].sort((a,b)=>a-b)){
+      const a=have.get(p),b=file.get(p);
+      const state=!a?'thieu_trong_ppct':!b?'thieu_trong_tep':(kNorm(a.lesson_code)!==kNorm(b.lesson_code)?'khac_bai':(nameKey(a)!==nameKey(b)&&/^B/i.test(a.lesson_code)?'khac_ten':'khop'));
+      rows.push({period:p,state,ppct:label(a),file:label(b)});
+    }
+    const count=s=>rows.filter(r=>r.state===s).length;
+    return {rows,total:rows.length,matched:count('khop'),mismatched:rows.length-count('khop'),by_state:{khac_bai:count('khac_bai'),khac_ten:count('khac_ten'),thieu_trong_ppct:count('thieu_trong_ppct'),thieu_trong_tep:count('thieu_trong_tep')}};
   }
   // Chuẩn hóa dữ liệu cũ (một lần): lưu mã cho mọi YCCĐ trong PPCT; câu khớp chữ được lưu mã; câu lệch chữ
   // trả gợi ý để giáo viên chọn (mappings: {mã câu: mã YCCĐ}); ma trận chưa khóa lưu mã theo vị trí hiện tại.
@@ -1683,6 +1802,6 @@ function syncEditedQuestionsFromSheet(sheet,record){
     return codes;
   }
 
-  const api={cellLessonCode,cellLevel,cellEligibility,cellQuestionKey,cellOutcomeMatches,technicalQuestion,matrixRequirementOutcome,matrixAssessmentLessonCodes,ppctLessonSection,formatDateTime,createdAtOf,inAppBrowserName,syncOutcomeIds,normalizeOutcomeIds,questionKeys,questionRelation,RELATION_LABELS,textSimilarity,questionBigrams,VI_STOPWORDS,parsePrerequisite,detectPrerequisiteCycle,requiredRevisionCount,computeRevisionPlan,outcomeIdPrefix,lessonOutcomeIds,assignOutcomeIds,resolveOutcome,suggestOutcomes,kyStepperModel,dossierStatus,permutationAnswerKey,questionQualityWarnings,questionTextBlocks,questionTextHtml,insertQuestionTemplate,levelAfterTypeChange,cognitiveLevels,levelOptions,examDraftKey,cleanExamDraft,saveExamDraft,loadExamDraft,screenGuide,SCREEN_GUIDES,reviewFiltersForCell,nextKttxNumber,convertKttxScoreTo10,examStatusOf,examActions,examEditable,reviewQueue,reviewStatusOf,reviewKeyAction,stepIndex,checklistMissing,reviewProgress,mcExplanations,shortAnswerOf,syncEditedQuestionsFromSheet,scopedUrl,contextGrades,courseLessons,normalize,jsonHeaders,formatStoragePrefix,filterQuestions,blueprintSummary,matrixCellCoverage,cellMatches,distributeCountsByLesson,distributeCounts,sourceTemplateRequired,templateBlocked,revisionIds,escapeHtml,DocFormatter,uiConfirm,uiPrompt,uiMultiPrompt,outcomeFitWarnings};
+  const api={ppctIntegrity,outcomeKey,ppctPeriodsOf,outcomeUsage,ppctImportPlan,ppctTietCompare,cellLessonCode,cellLevel,cellEligibility,cellQuestionKey,cellOutcomeMatches,technicalQuestion,matrixRequirementOutcome,matrixAssessmentLessonCodes,ppctLessonSection,formatDateTime,createdAtOf,inAppBrowserName,syncOutcomeIds,normalizeOutcomeIds,questionKeys,questionRelation,RELATION_LABELS,textSimilarity,questionBigrams,VI_STOPWORDS,parsePrerequisite,detectPrerequisiteCycle,requiredRevisionCount,computeRevisionPlan,outcomeIdPrefix,lessonOutcomeIds,assignOutcomeIds,resolveOutcome,suggestOutcomes,kyStepperModel,dossierStatus,permutationAnswerKey,questionQualityWarnings,questionTextBlocks,questionTextHtml,insertQuestionTemplate,levelAfterTypeChange,cognitiveLevels,levelOptions,examDraftKey,cleanExamDraft,saveExamDraft,loadExamDraft,screenGuide,SCREEN_GUIDES,reviewFiltersForCell,nextKttxNumber,convertKttxScoreTo10,examStatusOf,examActions,examEditable,reviewQueue,reviewStatusOf,reviewKeyAction,stepIndex,checklistMissing,reviewProgress,mcExplanations,shortAnswerOf,syncEditedQuestionsFromSheet,scopedUrl,contextGrades,courseLessons,normalize,jsonHeaders,formatStoragePrefix,filterQuestions,blueprintSummary,matrixCellCoverage,cellMatches,distributeCountsByLesson,distributeCounts,sourceTemplateRequired,templateBlocked,revisionIds,escapeHtml,DocFormatter,uiConfirm,uiPrompt,uiMultiPrompt,outcomeFitWarnings};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else{root.BankCore=api;root.DocFormatter=DocFormatter;root.uiConfirm=uiConfirm;root.uiPrompt=uiPrompt;root.uiMultiPrompt=uiMultiPrompt;}
 })(typeof window!=='undefined'?window:globalThis);

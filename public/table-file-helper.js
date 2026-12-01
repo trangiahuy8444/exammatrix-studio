@@ -230,13 +230,16 @@
       );
     }
 
-    // Đọc quan hệ sheets
+    // Trang tính đầu tiên theo thứ tự trong workbook.xml (không theo thứ tự trong tệp quan hệ:
+    // tệp mẫu của tổ có quan hệ DM_MonHoc đứng trước Sheet1).
     let sheetPath = 'xl/worksheets/sheet1.xml';
     const relsXml = await read('xl/_rels/workbook.xml.rels');
     if (relsXml) {
       const relsDoc = parseXml(relsXml);
       const rels = elements(relsDoc, 'Relationship');
-      const firstSheetRel = rels.find(r => /\/worksheet$/.test(r.getAttribute('Type') || ''));
+      const firstSheet = elements(workbook, 'sheet')[0];
+      const firstRid = firstSheet ? (firstSheet.getAttribute('r:id') || firstSheet.getAttributeNS?.('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') || '') : '';
+      const firstSheetRel = (firstRid && rels.find(r => r.getAttribute('Id') === firstRid)) || rels.find(r => /\/worksheet$/.test(r.getAttribute('Type') || ''));
       if (firstSheetRel) {
         let target = firstSheetRel.getAttribute('Target') || '';
         if (target.startsWith('/')) target = target.slice(1);
@@ -1500,6 +1503,7 @@ ${formatInstruction}`;
   return {
     parseCsvText,
     parseXlsxBytes,
+    unzipEntries: unzipXlsx,
     readTableFile,
     toCsv,
     downloadCsv,

@@ -645,251 +645,31 @@
               notes: notesStr
             };
           });
-        } else if (body.extracted_html) {
-          // Bóc tách bảng HTML từ tệp Word (.docx) chuẩn KHDH Phụ lục 1 (cả Mục II.1 cốt lõi và Mục II.2 Chuyên đề lựa chọn)
-          try {
-            const parser = new DOMParser();
-            const doc = parser.parseFromString(body.extracted_html, 'text/html');
-            const tables = Array.from(doc.querySelectorAll('table'));
-            const docOrientation = detectPpctOrientation(body.filename || '');
-            const mapColumns = (hdrCells) => {
-              const cols = { stt: -1, week: -1, lesson: -1, duration: -1, ppct: -1, outcomes: -1, nls: -1, notes: -1, equipment: -1 };
-              hdrCells.forEach((raw, idx) => {
-                const low = String(raw || '').trim().toLowerCase();
-                if (!low) return;
-                if (cols.stt < 0 && /^(?:stt|tt|st)$/.test(low)) cols.stt = idx;
-                else if (cols.ppct < 0 && low.includes('ppct')) cols.ppct = idx;
-                else if (cols.week < 0 && /(?:tuần|thời\s*điểm|week)/i.test(low)) cols.week = idx;
-                else if (cols.duration < 0 && /(?:số\s*tiết|thời\s*lượng|duration|^tiết$)/i.test(low)) cols.duration = idx;
-                else if (cols.outcomes < 0 && /(?:yêu\s*cầu\s*cần\s*đạt|yccđ|yccd|mục\s*tiêu|chuẩn\s*kiến\s*thức|learning\s*outcome)/i.test(low)) cols.outcomes = idx;
-                else if (cols.nls < 0 && /(?:năng\s*lực\s*số|nls|\bai\b)/i.test(low)) cols.nls = idx;
-                else if (cols.equipment < 0 && /(?:thiết\s*bị|đồ\s*dùng\s*dạy\s*học)/i.test(low)) cols.equipment = idx;
-                else if (cols.notes < 0 && /(?:ghi\s*chú|note)/i.test(low)) cols.notes = idx;
-                else if (cols.lesson < 0 && /(?:chuyên\s*đề|bài\s*học|tên\s*bài|bài\s*dạy|nội\s*dung|lesson)/i.test(low)) cols.lesson = idx;
-              });
-              return cols;
-            };
-            const matchedTables = [];
-            tables.forEach((tbl, tIdx) => {
-              const firstRow = tbl.querySelector('tr');
-              if (!firstRow) return;
-              const hdr = Array.from(firstRow.querySelectorAll('td, th')).map(c => c.textContent.trim());
-              const hdrLow = hdr.map(x => x.toLowerCase());
-              const hasWeek = hdrLow.some(x => /(?:tuần|thời\s*điểm|week)/.test(x));
-              const hasLesson = hdrLow.some(x => /(?:bài\s*học|tên\s*bài|bài\s*dạy|nội\s*dung|lesson)/.test(x));
-              const hasElectiveCol = hdrLow.some(x => /(?:chuyên\s*đề|tên\s*bài\s*dạy)/.test(x));
-              const hasDuration = hdrLow.some(x => /(?:số\s*tiết|thời\s*lượng|duration|^tiết$)/.test(x));
-              const hasOutcome = hdrLow.some(x => /(?:yêu\s*cầu\s*cần\s*đạt|yccđ|yccd|mục\s*tiêu|chuẩn\s*kiến\s*thức)/.test(x));
-              if (hasWeek && hasLesson && hasOutcome) {
-                matchedTables.push({ kind: 'core', table: tbl, cols: mapColumns(hdr), tableIndex: tIdx });
-              } else if (hasElectiveCol && hasDuration && hasOutcome) {
-                matchedTables.push({ kind: 'elective', table: tbl, cols: mapColumns(hdr), tableIndex: tIdx });
-              }
-            });
-
-            if (matchedTables.length > 0) {
-              const lessonsMap = new Map();
-              const cleanTitle = (s) => String(s || '').replace(/\s*\((?:tt|tiếp(?:\s*theo)?|t|tiết\s*\d+)\)?\s*$/i, '').replace(/\s+/g, ' ').trim();
-              const cellAt = (cells, idx, fallback = '') => (idx >= 0 && idx < cells.length ? (cells[idx] || '') : fallback);
-
-              for (const { kind, table, cols, tableIndex } of matchedTables) {
-                const rows = Array.from(table.querySelectorAll('tr'));
-                let semester = 1;
-                let currentTopic = kind === 'elective' ? 'Chuyên đề học tập lựa chọn' : '';
-                let currentOrientation = '';
-
-                for (let rIdx = 1; rIdx < rows.length; rIdx++) {
-                  const cells = Array.from(rows[rIdx].querySelectorAll('td, th')).map(c => c.textContent.trim());
-                  const distinct = [...new Set(cells.filter(Boolean))];
-                  if (!distinct.length) continue;
-
-                  const firstNonEmpty = distinct[0];
-                  const mSem = firstNonEmpty.match(/^\s*Học\s*k[ìỳ]\s*(I{1,2}|[12])\b/i);
-                  if (mSem && distinct.length === 1) {
-                    semester = (mSem[1].toUpperCase() === 'II' || mSem[1] === '2') ? 2 : 1;
-                    continue;
-                  }
-                  const electiveBanner = distinct.find(x => /chuyên\s*đề\s*học\s*tập|chuyên\s*đề\s*lựa\s*chọn/i.test(x));
-                  if (electiveBanner && distinct.length <= 2) {
-                    currentTopic = electiveBanner.replace(/\s+/g, ' ').trim();
-                    currentOrientation = detectPpctOrientation(currentTopic) || currentOrientation;
-                    continue;
-                  }
-                  const topicCell = distinct.find(x => /^\s*Chủ\s*đề\b/i.test(x));
-                  if (topicCell && distinct.length <= 2) {
-                    currentTopic = topicCell.replace(/\s+/g, ' ').trim();
-                    continue;
-                  }
-
-                  const stt = cellAt(cells, cols.stt);
-                  const weekRaw = cols.week >= 0 ? cellAt(cells, cols.week) : (kind === 'core' ? (cells[0] || '') : '');
-                  const lessonRaw = cols.lesson >= 0 ? cellAt(cells, cols.lesson) : (cells[1] || '');
-                  const durationRaw = cols.duration >= 0 ? cellAt(cells, cols.duration) : (cells[2] || '1');
-                  const ppctRaw = cols.ppct >= 0 ? cellAt(cells, cols.ppct) : (kind === 'core' ? (cells[3] || '') : '');
-                  const outcomesRaw = cols.outcomes >= 0 ? cellAt(cells, cols.outcomes) : (kind === 'core' ? (cells[4] || '') : '');
-                  const competenciesRaw = cols.nls >= 0 ? cellAt(cells, cols.nls) : (kind === 'core' ? (cells[5] || '') : '');
-                  const equipRaw = cols.equipment >= 0 ? cellAt(cells, cols.equipment).trim() : '';
-                  const notesBase = cols.notes >= 0 ? cellAt(cells, cols.notes).trim() : (kind === 'core' ? (cells[6] || '').trim() : '');
-                  const notesRaw = [notesBase, equipRaw ? 'Thiết bị: ' + equipRaw : ''].filter(Boolean).join('; ');
-                  if (!lessonRaw.trim()) continue;
-
-                  let lessonCode = '';
-                  let cleanName = '';
-                  let section = 'core';
-                  let orientation = '';
-                  let topicForRow = currentTopic || 'Chương trình GDPT';
-
-                  const mElective = lessonRaw.match(/^\s*Chuyên\s*đề\s*(\d+[a-zA-Z]?)\s*[-–.:]?\s*(.+)$/i);
-                  const mBai = lessonRaw.match(/^\s*(?:(?:Bài|Bải|Tiết)|Chủ\s*đề\s*\d+\s*[-–.:]\s*(?:Bài|Bải))?\s*(?:Bài|Bải)\s+(\d+[a-zA-Z]?)\s*[-–.:]\s*(.+)$/i);
-
-                  if (kind === 'elective' || mElective) {
-                    section = 'elective_topic';
-                    if (mElective) {
-                      lessonCode = 'CD' + mElective[1].toLowerCase();
-                      cleanName = cleanTitle(`Chuyên đề ${mElective[1]}: ${mElective[2]}`);
-                    } else if (stt && /^\d+[a-zA-Z]?$/.test(stt.trim())) {
-                      lessonCode = 'CD' + stt.trim().toLowerCase();
-                      cleanName = cleanTitle(lessonRaw);
-                    } else {
-                      const nextIdx = Array.from(lessonsMap.keys()).filter(k => /^CD\d/i.test(k)).length + 1;
-                      lessonCode = 'CD' + nextIdx;
-                      cleanName = cleanTitle(lessonRaw);
-                    }
-                    orientation = currentOrientation || detectPpctOrientation(currentTopic) || detectPpctOrientation(lessonRaw) || docOrientation;
-                    topicForRow = currentTopic || 'Chuyên đề học tập lựa chọn';
-                  } else if (mBai) {
-                    section = 'core';
-                    lessonCode = 'B' + mBai[1].toLowerCase();
-                    cleanName = cleanTitle(`Bài ${mBai[1]}. ${mBai[2]}`);
-                  } else if (/^\s*Kiểm\s*tra\b/i.test(lessonRaw)) {
-                    section = 'assessment';
-                    const lowL = lessonRaw.toLowerCase();
-                    let semNum = semester;
-                    if (/(?:hk|học\s*k[ìỳ])\s*(?:ii|2)\b|\b(?:hk)?2\b/.test(lowL)) semNum = 2;
-                    else if (/(?:hk|học\s*k[ìỳ])\s*(?:i|1)\b|\b(?:hk)?1\b/.test(lowL)) semNum = 1;
-                    lessonCode = (lowL.includes('giữa') ? 'KTGK' : 'KTCK') + semNum;
-                    cleanName = cleanTitle(lessonRaw);
-                    topicForRow = 'Kiểm tra, đánh giá định kỳ';
-                  } else if (/^\s*(?:Ôn\s*tập|Luyện\s*tập)\b/i.test(lessonRaw)) {
-                    section = 'review';
-                    const isCont = /\s*\((?:tt|tiếp(?:\s*theo)?|t|tiết\s*\d+)\)?\s*$/i.test(lessonRaw);
-                    const prefix = /^\s*Luyện\s*tập\b/i.test(lessonRaw) ? 'LT' : 'OT';
-                    const baseCode = `${prefix}_HK${semester}`;
-                    if (lessonsMap.has(baseCode) && !isCont) {
-                      let suffix = 2;
-                      while (lessonsMap.has(`${baseCode}_${suffix}`)) suffix += 1;
-                      lessonCode = `${baseCode}_${suffix}`;
-                    } else {
-                      lessonCode = baseCode;
-                    }
-                    cleanName = cleanTitle(lessonRaw);
-                    topicForRow = currentTopic || 'Ôn tập, củng cố';
-                  } else {
-                    continue;
-                  }
-
-                  let outcomes = outcomesRaw.split(/(?:^|\n|\r|\.)\s*-\s*/)
-                    .map(o => o.trim().replace(/^-\s*/, ''))
-                    .filter(o => o.length > 3);
-                  if (!outcomes.length) {
-                    if (section === 'assessment') outcomes = ['Kiểm tra, đánh giá định kỳ theo ma trận và bản đặc tả.'];
-                    else if (section === 'review') outcomes = ['Hệ thống hóa, củng cố kiến thức và kĩ năng đã học.'];
-                  }
-                  const rowComps = normalizeTextList(competenciesRaw);
-                  const rowNote = String(notesRaw || '').replace(/\s+/g, ' ').trim();
-                  const occEntry = {
-                    semester,
-                    table_index: tableIndex,
-                    row_index: rIdx,
-                    week_raw: weekRaw,
-                    duration_raw: durationRaw,
-                    ppct_raw: ppctRaw,
-                    periods_raw: ppctRaw || durationRaw || '1',
-                    competencies_raw: competenciesRaw,
-                    notes_raw: rowNote
-                  };
-
-                  if (lessonsMap.has(lessonCode)) {
-                    const existing = lessonsMap.get(lessonCode);
-                    existing.occurrences.push(occEntry);
-                    outcomes.forEach(o => { if (!existing.outcomes.includes(o)) existing.outcomes.push(o); });
-                    rowComps.forEach(c => { if (!existing.digital_competencies.includes(c)) existing.digital_competencies.push(c); });
-                    if (rowNote) {
-                      const prevNotes = existing.notes ? existing.notes.split('; ').map(s => s.trim()).filter(Boolean) : [];
-                      if (!prevNotes.includes(rowNote)) {
-                        prevNotes.push(rowNote);
-                        existing.notes = prevNotes.join('; ');
-                      }
-                    }
-                    if (orientation && !existing.orientation) existing.orientation = orientation;
-                  } else {
-                    lessonsMap.set(lessonCode, {
-                      status: 'new',
-                      grade: grade,
-                      lesson_code: lessonCode,
-                      lesson_name: cleanName,
-                      lesson_name_source: cleanName,
-                      topic: topicForRow,
-                      topic_source: topicForRow,
-                      section,
-                      orientation,
-                      occurrences: [occEntry],
-                      outcomes,
-                      digital_competencies: rowComps,
-                      notes: rowNote
-                    });
-                  }
-                }
-              }
-
-              if (lessonsMap.size > 0) {
-                lessons = Array.from(lessonsMap.values());
-              }
-            }
-          } catch(e) {
-            console.warn('Lỗi phân tích HTML bảng KHDH:', e);
-          }
+        } else if (body.content_base64 || body.extracted_html || body.extracted_text) {
+          throw new Error('Trang đang dùng bộ đọc cũ. Hãy tải lại trang (Ctrl+F5 hoặc Cmd+Shift+R) rồi chọn lại tệp.');
         }
+        if (Array.isArray(body.parse_issues)) issues.push(...body.parse_issues);
 
-        // Dự phòng nếu chưa bóc được từ bảng HTML
-        if (!lessons.length && body.extracted_text) {
-          const text = body.extracted_text;
-          const isExam = /MA TRẬN|ĐẶC TẢ|ĐỀ KIỂM TRA|BẢNG ĐẶC TẢ|PHẦN I/i.test(text) || /Câu\s*\d+[:.]/i.test(text);
-          if (isExam) {
-            issues.push({
-              message: '⚠️ Nhận diện: Tệp "' + fn + '" là hồ sơ Ma trận & Đề kiểm tra. Mục này dùng để nạp Bảng Kế hoạch dạy học (PPCT Phụ lục 1). Để nạp các câu hỏi trong đề này vào ngân hàng đề, Thầy/Cô vui lòng bấm nút "✨ AI Nhập đề" ở thanh trên cùng!'
-            });
-          }
-          const matches = [...text.matchAll(/(?:Bài)\s*(\d+)[:.]\s*([^\n\r]+)/gi)];
-          if (matches.length > 0) {
-            lessons = matches.slice(0, 30).map((m, i) => ({
-              status: 'new',
-              grade: grade,
-              lesson_code: 'B' + (m[1] || (i + 1)),
-              lesson_name: m[2].trim(),
-              lesson_name_source: m[2].trim(),
-              topic: 'Chương trình GDPT',
-              topic_source: 'Chương trình GDPT',
-              outcomes: ['Yêu cầu cần đạt theo chương trình môn học.'],
-              digital_competencies: [],
-              notes: '',
-              occurrences: [{ week_raw: 'Tuần ' + (i + 1), duration_raw: '1', ppct_raw: '', periods_raw: '1', competencies_raw: '', notes_raw: '' }]
-            }));
-          }
+        const targetSubjectInspect = body.subject_name || (window.store && window.store.selectedSubject) || 'Tin học';
+        const clearedInspect = currentWorkspaceData.bank?.ppct?.cleared_grades || [];
+        const existingInspect = cleanPpctLessons(currentWorkspaceData.bank?.ppct?.lessons || [], clearedInspect)
+          .filter(l => (l.subject_name || 'Tin học') === targetSubjectInspect && Number(l.grade) === grade);
+        const C = window.BankCore;
+        if (body.source_kind === 'tiet') {
+          // Tệp "Tiết theo PPCT": không có YCCĐ, chỉ đối chiếu tiết, không ghi gì.
+          return {
+            sha256: 'local-' + Date.now(), filename: fn, grades: [grade], mode: 'tiet', lessons,
+            tiet_compare: C?.ppctTietCompare ? C.ppctTietCompare(existingInspect, lessons) : null,
+            summary: { new: 0, changed: 0, unchanged: 0, conflict: 0 }, issues
+          };
         }
-
+        const plan = C?.ppctImportPlan
+          ? C.ppctImportPlan(existingInspect, lessons.map(l => ({ ...l, grade, subject_name: targetSubjectInspect })), { questions: currentWorkspaceData.bank?.questions || [], matrices: currentWorkspaceData.matrices || [] })
+          : { lessons: lessons.map(l => ({ ...l, status: 'new' })), summary: { new: lessons.length, changed: 0, unchanged: 0, conflict: 0 }, absent: [] };
         return {
-          sha256: 'local-' + Date.now(),
-          filename: fn,
-          grades: [grade],
-          lessons: lessons,
-          summary: {
-            new: lessons.length,
-            changed: 0,
-            unchanged: 0,
-            conflict: 0
-          },
-          issues: issues
+          sha256: 'local-' + Date.now(), filename: fn, grades: [grade], mode: 'merge',
+          lessons: plan.lessons, summary: plan.summary, absent: plan.absent,
+          sheet: body.sheet || null, issues
         };
       }
 
@@ -902,61 +682,94 @@
         }
         const targetSubject = body.subject_name || (window.store && window.store.selectedSubject) || 'Tin học';
 
+        if (body.source_kind === 'tiet' || body.mode === 'tiet') {
+          throw new Error('Tệp "Tiết theo PPCT" không có yêu cầu cần đạt nên chỉ dùng để đối chiếu, không nhập vào PPCT.');
+        }
         const incoming = Array.isArray(body.lessons) ? body.lessons : [];
+        let applySummary = { new: 0, changed: 0, unchanged: 0, conflict: 0, skipped: [] };
         if (incoming.length > 0) {
           if (!currentWorkspaceData.bank.ppct) currentWorkspaceData.bank.ppct = { lessons: [], cleared_grades: [] };
           const cleared = (currentWorkspaceData.bank.ppct.cleared_grades || []).filter(g => Number(g) !== grade);
           currentWorkspaceData.bank.ppct.cleared_grades = cleared;
           const existing = cleanPpctLessons(currentWorkspaceData.bank.ppct.lessons || [], cleared);
-          const otherLessons = existing.filter(l => !(((l.subject_name || 'Tin học') === targetSubject) && Number(l.grade) === grade));
+          const inScope = l => ((l.subject_name || 'Tin học') === targetSubject) && Number(l.grade) === grade;
+          const otherLessons = existing.filter(l => !inScope(l));
+          const gradeLessons = existing.filter(inScope);
           const nowIso = new Date().toISOString();
-          const newLessons = incoming.map(l => {
-            const lessonName = l.lesson_name_source || l.lesson_name || l.name || '';
-            const topicSource = l.topic_source || l.topic || 'Chương trình GDPT';
-            const section = normalizePpctSection(l.section, l.lesson_code, lessonName, topicSource);
-            const orientRaw = String(l.orientation || '').trim();
+          const normalized = incoming.map(l => {
+            const { status, changes, conflict, ...rest } = l || {};
+            const lessonName = rest.lesson_name_source || rest.lesson_name || rest.name || '';
+            const topicSource = rest.topic_source || rest.topic || 'Chương trình GDPT';
+            const section = normalizePpctSection(rest.section, rest.lesson_code, lessonName, topicSource);
+            const orientRaw = String(rest.orientation || '').trim();
             const orientation = detectPpctOrientation(orientRaw) || orientRaw || (section === 'elective_topic' ? (detectPpctOrientation(topicSource) || detectPpctOrientation(lessonName)) : '');
-            const occs = normalizeOccurrences(l.occurrences, section === 'elective_topic' ? '' : 'Tuần 1');
-            const compList = normalizeTextList(l.digital_competencies ?? l.competencies ?? l.competencies_raw ?? l.nls_ai ?? []);
-            for (const o of occs) {
-              for (const c of normalizeTextList(o.competencies_raw)) {
-                if (!compList.includes(c)) compList.push(c);
-              }
-            }
-            const prev = existing.find(x => (x.subject_name || 'Tin học') === (l.subject_name || targetSubject) && Number(x.grade) === grade && String(x.lesson_code).trim().toLowerCase() === String(l.lesson_code || '').trim().toLowerCase());
+            const occs = normalizeOccurrences(rest.occurrences, section === 'elective_topic' ? '' : 'Tuần 1');
+            const compList = normalizeTextList(rest.digital_competencies ?? rest.competencies ?? rest.competencies_raw ?? rest.nls_ai ?? []);
+            for (const o of occs) for (const c of normalizeTextList(o.competencies_raw)) if (!compList.includes(c)) compList.push(c);
             return {
-              ...l,
-              grade: grade,
-              user_uploaded: true,
-              subject_name: l.subject_name || targetSubject,
-              section,
-              orientation,
-              occurrences: occs,
-              digital_competencies: compList,
-              notes: normalizeNotesValue(l.notes ?? l.note ?? l.notes_raw ?? l.ghi_chu ?? '', occs),
-              created_at: prev?.created_at || l.created_at || nowIso,
+              ...rest, grade, user_uploaded: true, subject_name: targetSubject, section, orientation,
+              lesson_name_source: lessonName, topic_source: topicSource,
+              occurrences: occs, digital_competencies: compList,
+              notes: normalizeNotesValue(rest.notes ?? rest.note ?? rest.notes_raw ?? rest.ghi_chu ?? '', occs),
               updated_at: nowIso
             };
           });
-          // Mã YCCĐ cố định khi nhập lại PPCT: so với bài cùng mã đang có.
-          if (window.BankCore?.syncOutcomeIds) {
-            newLessons.forEach((nl, i) => {
-              const prev = existing.find(x => (x.subject_name || 'Tin học') === (nl.subject_name || 'Tin học') && Number(x.grade) === grade && String(x.lesson_code).trim().toLowerCase() === String(nl.lesson_code).trim().toLowerCase());
-              const r = window.BankCore.syncOutcomeIds(nl, prev || null, { questions: currentWorkspaceData.bank.questions || [], matrices: currentWorkspaceData.matrices || [] });
-              newLessons[i] = { ...nl, outcome_ids: r.lesson.outcome_ids, outcome_id_next: r.lesson.outcome_id_next };
+          const C = window.BankCore;
+          if (!C?.ppctImportPlan) throw new Error('Bộ xử lý PPCT chưa nạp xong. Hãy tải lại trang rồi thử lại.');
+          const questions = currentWorkspaceData.bank.questions || [];
+          const matrices = currentWorkspaceData.matrices || [];
+          const plan = C.ppctImportPlan(gradeLessons, normalized, { questions, matrices, keepUsed: body.keep_used === true });
+          const planBy = new Map(plan.lessons.map(l => [String(l.lesson_code).trim().toLowerCase(), l]));
+          const strip = l => { const { status, changes, conflict, ...rest } = l; return rest; };
+          const merged = [];
+          for (const prev of gradeLessons) {
+            const k = String(prev.lesson_code).trim().toLowerCase();
+            const pl = planBy.get(k);
+            if (!pl) { merged.push(prev); continue; }
+            planBy.delete(k);
+            if (pl.status === 'conflict' && body.keep_used !== true) { applySummary.skipped.push(pl.lesson_code); merged.push(prev); continue; }
+            merged.push({ ...strip(pl), created_at: prev.created_at || nowIso });
+          }
+          for (const pl of planBy.values()) merged.push({ ...strip(pl), created_at: nowIso });
+          applySummary = { ...plan.summary, skipped: applySummary.skipped };
+          // Cập nhật chữ/mã YCCĐ của câu hỏi và ma trận chưa khóa theo mã cố định.
+          if (C.syncOutcomeIds) {
+            merged.forEach((nl, i) => {
+              const prev = gradeLessons.find(x => String(x.lesson_code).trim().toLowerCase() === String(nl.lesson_code).trim().toLowerCase());
+              if (!prev || prev === nl) return;
+              const r = C.syncOutcomeIds(nl, prev, { questions, matrices });
+              merged[i] = { ...nl, outcome_ids: r.lesson.outcome_ids, outcome_id_next: r.lesson.outcome_id_next };
             });
           }
-          currentWorkspaceData.bank.ppct.lessons = [...otherLessons, ...newLessons];
+          // Lưu bản PPCT cũ của khối để hoàn tác (giữ 5 lần gần nhất).
+          const history = Array.isArray(currentWorkspaceData.bank.ppct.history) ? currentWorkspaceData.bank.ppct.history : [];
+          history.push({ at: nowIso, grade, subject_name: targetSubject, filename: body.filename || '', lessons: JSON.parse(JSON.stringify(gradeLessons)) });
+          currentWorkspaceData.bank.ppct.history = history.slice(-5);
+          currentWorkspaceData.bank.ppct.lessons = [...otherLessons, ...merged];
           await syncToFirestore(uid, currentWorkspaceData);
-
           if (window.store && window.store.bank) {
             window.store.bank.ppct = JSON.parse(JSON.stringify(currentWorkspaceData.bank.ppct));
           }
         }
-        return {
-          bank: currentWorkspaceData.bank,
-          summary: { new: incoming.length, changed: 0, conflict: 0 }
-        };
+        return { bank: currentWorkspaceData.bank, summary: applySummary };
+      }
+
+      if (path === '/api/ppct/undo-import') {
+        const grade = Number(body.grade || 0);
+        const targetSubject = body.subject_name || (window.store && window.store.selectedSubject) || 'Tin học';
+        const ppct = currentWorkspaceData.bank.ppct || { lessons: [] };
+        const history = Array.isArray(ppct.history) ? ppct.history : [];
+        let idx = -1;
+        for (let i = history.length - 1; i >= 0; i--) if (Number(history[i].grade) === grade && (history[i].subject_name || 'Tin học') === targetSubject) { idx = i; break; }
+        if (idx < 0) throw new Error(`Chưa có lần nhập PPCT nào của Khối ${grade} để hoàn tác.`);
+        const snap = history[idx];
+        const others = (ppct.lessons || []).filter(l => !(((l.subject_name || 'Tin học') === targetSubject) && Number(l.grade) === grade));
+        ppct.lessons = [...others, ...(snap.lessons || [])];
+        ppct.history = history.filter((_, i) => i !== idx);
+        currentWorkspaceData.bank.ppct = ppct;
+        await syncToFirestore(uid, currentWorkspaceData);
+        if (window.store && window.store.bank) window.store.bank.ppct = JSON.parse(JSON.stringify(ppct));
+        return { bank: currentWorkspaceData.bank, restored: { at: snap.at, filename: snap.filename, lessons: (snap.lessons || []).length } };
       }
 
       if (path === '/api/ppct/save-lesson') {

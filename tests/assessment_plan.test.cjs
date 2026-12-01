@@ -10,7 +10,10 @@ test('assessment-plan-model builds valid defaults for grade 8', () => {
   assert.equal(plans[0].grade, 8);
   assert.equal(plans[0].coefficient, 2);
   assert.ok(plans[0].scope_lessons.includes('B1'));
-  assert.ok(plans[0].scope_lessons.includes('B6'));
+  // Phạm vi theo kế hoạch KTĐG của tổ (01/12/2026), khớp KHDH Tin 8: GK1 = Bài 1–4 và Bài 12, tuần 10.
+  assert.deepEqual([...plans[0].scope_lessons], ['B1', 'B2', 'B3', 'B4', 'B12']);
+  assert.equal(plans[0].week, 'Tuần 10');
+  assert.deepEqual(plans.map(p => p.week), ['Tuần 10', 'Tuần 16', 'Tuần 26', 'Tuần 31']);
   assert.equal(plans[1].exam_type, 'CK1');
   assert.equal(plans[1].coefficient, 3);
   assert.equal(plans[1].duration, 45);

@@ -645,31 +645,31 @@ function createTableDomParserMock() {
 test('PPCT THPT: Bridge JSON elective_topics, extracted_html multi-table Word, and save-lesson section/orientation', async () => {
   const h = bridgeHarness({ domParser: createTableDomParserMock() });
 
-  // 1. HTML bóc tách từ Word gồm Mục II.1 cốt lõi (có lỗi "Bải 13", Ôn tập, KTĐK) + Mục II.2 Chuyên đề (kèm Thiết bị dạy học)
-  const wordHtml = `
-    <p>II.1. Phần cốt lõi môn Tin học 11</p>
-    <table>
-      <tr><th>Tuần</th><th>Bài học</th><th>Số tiết</th><th>PPCT</th><th>Yêu cầu cần đạt</th><th>Phát triển năng lực số &amp; AI</th><th>Ghi chú</th></tr>
-      <tr><td colspan="7">Học kì 1</td></tr>
-      <tr><td colspan="7">Chủ đề 1. Máy tính và xã hội tri thức</td></tr>
-      <tr><td>1</td><td>Bài 1. Hệ điều hành</td><td>2</td><td>1, 2</td><td>- Trình bày được chức năng HĐH.</td><td>1.1.NC1a: Khai thác HĐH an toàn.</td><td></td></tr>
-      <tr><td>5</td><td>Bải 13. Cơ sở dữ liệu</td><td>2</td><td>9, 10</td><td>- Giải thích được khái niệm CSDL.</td><td>1.2.NC1b</td><td>Chính tả Bải</td></tr>
-      <tr><td>8</td><td>Ôn tập học kì 1</td><td>1</td><td>15</td><td>- Hệ thống kiến thức HK1.</td><td></td><td></td></tr>
-      <tr><td>9</td><td>Kiểm tra giữa HK1</td><td>1</td><td>16</td><td>- Đánh giá giữa học kì 1.</td><td></td><td>TT 22/2021</td></tr>
-    </table>
-    <p>II.2. Chuyên đề học tập lựa chọn (ICT)</p>
-    <table>
-      <tr><th>Chuyên đề</th><th>Số tiết</th><th>Thiết bị dạy học</th><th>Yêu cầu cần đạt</th><th>Phát triển năng lực số &amp; AI</th><th>Ghi chú</th></tr>
-      <tr><td>Chuyên đề 1: Quản trị dự án</td><td>10</td><td>Máy tính, mạng LAN</td><td>- Lập kế hoạch dự án bằng phần mềm.</td><td>2.2.NC1a</td><td></td></tr>
-      <tr><td>Chuyên đề 2: Bảo vệ dữ liệu</td><td>10</td><td>Phòng máy</td><td>- Sao lưu và phân quyền dữ liệu.</td><td>4.2.NC1a</td><td></td></tr>
-      <tr><td>Chuyên đề 3: Sản phẩm số</td><td>15</td><td>Máy tính</td><td>- Thiết kế sản phẩm số đa phương tiện.</td><td>3.1.NC1b</td><td>Tổng 35 tiết</td></tr>
-    </table>
-  `;
+  // 1. Word KHDH (Mục II.1 cốt lõi có "Bải 13", Ôn tập, KTĐK + Mục II.2 Chuyên đề kèm Thiết bị dạy học)
+  //    được đọc bằng bộ đọc chung PpctParser rồi gửi sang bridge dưới dạng danh sách bài.
+  const P = require('../public/ppct-parser.js');
+  const core = [
+    ['Tuần', 'Bài học', 'Số tiết', 'PPCT', 'Yêu cầu cần đạt', 'Phát triển năng lực số & AI', 'Ghi chú'],
+    ['Học kì 1'], ['Chủ đề 1. Máy tính và xã hội tri thức'],
+    ['1', 'Bài 1. Hệ điều hành', '2', '1, 2', '- Trình bày được chức năng HĐH.', '1.1.NC1a: Khai thác HĐH an toàn.', ''],
+    ['5', 'Bải 13. Cơ sở dữ liệu', '2', '9, 10', '- Giải thích được khái niệm CSDL.', '1.2.NC1b', 'Chính tả Bải'],
+    ['8', 'Ôn tập học kì 1', '1', '15', '- Hệ thống kiến thức HK1.', '', ''],
+    ['9', 'Kiểm tra giữa HK1', '1', '16', '- Đánh giá giữa học kì 1.', '', 'TT 22/2021']
+  ];
+  const elective = [
+    ['Chuyên đề', 'Số tiết', 'Thiết bị dạy học', 'Yêu cầu cần đạt', 'Phát triển năng lực số & AI', 'Ghi chú'],
+    ['Chuyên đề 1: Quản trị dự án', '10', 'Máy tính, mạng LAN', '- Lập kế hoạch dự án bằng phần mềm.', '2.2.NC1a', ''],
+    ['Chuyên đề 2: Bảo vệ dữ liệu', '10', 'Phòng máy', '- Sao lưu và phân quyền dữ liệu.', '4.2.NC1a', ''],
+    ['Chuyên đề 3: Sản phẩm số', '15', 'Máy tính', '- Thiết kế sản phẩm số đa phương tiện.', '3.1.NC1b', 'Tổng 35 tiết']
+  ];
+  const opts = { grade: 11, orientation: 'ICT' };
+  const parsedLessons = [P.parseTable(P.rowsToCells(core), opts), P.parseTable(P.rowsToCells(elective), { ...opts, tableIndex: 1 })].flatMap(r => r.lessons);
   const htmlReport = await h.window.FirebaseClient.handle('/api/ppct/inspect-import', {
     grade: 11,
     subject_name: 'Tin học',
     filename: 'KHDH_Tin_11_ICT.docx',
-    extracted_html: wordHtml
+    json: { lessons: parsedLessons },
+    source_kind: 'khdh'
   });
   assert.deepEqual(
     [...htmlReport.lessons.map(l => l.lesson_code)],
@@ -682,6 +682,11 @@ test('PPCT THPT: Bridge JSON elective_topics, extracted_html multi-table Word, a
   assert.equal(byCodeHtml.CD1.section, 'elective_topic');
   assert.equal(byCodeHtml.CD1.orientation, 'ICT');
   assert.ok(byCodeHtml.CD1.notes.includes('Máy tính, mạng LAN'));
+  assert.equal(htmlReport.mode, 'merge');
+  assert.equal(htmlReport.summary.new, 7);
+  // Đường đọc Word cũ qua HTML đã bỏ: báo tải lại trang thay vì đọc sai cột.
+  await assert.rejects(() => h.window.FirebaseClient.handle('/api/ppct/inspect-import', { grade: 11, filename: 'x.docx', extracted_html: '<table></table>' }), /tải lại trang/);
+  assert.equal(P.parseTable(P.rowsToCells(elective), { grade: 11 }).lessons[0].orientation, '', 'không đoán ICT khi không có căn cứ');
 
   // 2. Nhập JSON THPT có orientation + elective_topics và kiểm tra apply-import + save-lesson
   const jsonReport = await h.window.FirebaseClient.handle('/api/ppct/inspect-import', {
@@ -841,7 +846,10 @@ test('PPCT THPT & THCS: parsePpctFromMarkdown multi-table, ppctImportCard compli
     { grade: 10, lesson_code: 'B1', section: 'core', occurrences: [{ duration_raw: '70' }], digital_competencies: ['1.1.NC1a: Đúng bậc THPT'] },
     { grade: 10, lesson_code: 'CD1', section: 'elective_topic', occurrences: [{ duration_raw: '35' }], digital_competencies: [] }
   ]);
-  assert.equal(goodSummary.alerts.some(a => a.level === 'err' || a.level === 'warn'), false);
+  assert.equal(goodSummary.alerts.some(a => a.code == null && (a.level === 'err' || a.level === 'warn')), false);
+  // Kiểm tra sau nhập (core.ppctIntegrity): PPCT giả này thiếu 4 tiết kiểm tra định kỳ và YCCĐ.
+  assert.ok(goodSummary.alerts.some(a => a.code === 'ppct_assessment_missing'));
+  assert.ok(goodSummary.alerts.some(a => a.code === 'ppct_no_outcome'));
 
   // Giao diện xem trước nhập Khối 10: có banner hợp chuẩn, đủ 7 cột cốt lõi + bảng II.2 Chuyên đề, không có cột Kết quả
   sandbox.store.ppctImport = {
@@ -1073,3 +1081,22 @@ test('5 phân hệ nâng cấp: core.js, matrices.js CV 7991, static-exam-engine
 });
 
 
+
+test('PPCT: nhập lại không đổi gì, hoàn tác về bản trước, tệp "Tiết theo PPCT" không được ghi', async () => {
+  const h = bridgeHarness();
+  const mk = outcomes => ({ grade: 9, lesson_code: 'B30', lesson_name_source: 'Bài 30. Bài thử nhập', topic_source: 'Chủ đề thử', section: 'core', occurrences: [{ week_raw: '1', ppct_raw: '1, 2' }], outcomes });
+  const first = await h.window.FirebaseClient.handle('/api/ppct/inspect-import', { grade: 9, subject_name: 'Tin học', filename: 'TIN 9.docx', json: { lessons: [mk(['YCCĐ thử một.'])] }, source_kind: 'khdh' });
+  await h.window.FirebaseClient.handle('/api/ppct/apply-import', { grade: 9, subject_name: 'Tin học', filename: 'TIN 9.docx', lessons: first.lessons, mode: first.mode });
+  const again = await h.window.FirebaseClient.handle('/api/ppct/inspect-import', { grade: 9, subject_name: 'Tin học', filename: 'TIN 9.docx', json: { lessons: [mk(['YCCĐ thử một'])] }, source_kind: 'khdh' });
+  const mine = again.lessons.find(l => l.lesson_code === 'B30');
+  assert.equal(mine.status, 'unchanged');
+  const changed = await h.window.FirebaseClient.handle('/api/ppct/inspect-import', { grade: 9, subject_name: 'Tin học', filename: 'TIN 9.docx', json: { lessons: [mk(['YCCĐ thử một.', 'YCCĐ thử hai.'])] }, source_kind: 'khdh' });
+  const applied = await h.window.FirebaseClient.handle('/api/ppct/apply-import', { grade: 9, subject_name: 'Tin học', filename: 'TIN 9.docx', lessons: changed.lessons, mode: changed.mode });
+  assert.equal(applied.bank.ppct.lessons.find(l => l.lesson_code === 'B30' && Number(l.grade) === 9).outcomes.length, 2);
+  const undone = await h.window.FirebaseClient.handle('/api/ppct/undo-import', { grade: 9, subject_name: 'Tin học' });
+  assert.deepEqual([...undone.bank.ppct.lessons.find(l => l.lesson_code === 'B30' && Number(l.grade) === 9).outcomes], ['YCCĐ thử một.']);
+  const tiet = await h.window.FirebaseClient.handle('/api/ppct/inspect-import', { grade: 9, subject_name: 'Tin học', filename: 'Tiet.xlsx', json: { lessons: [{ ...mk([]), occurrences: [{ ppct_raw: '1' }, { ppct_raw: '2' }] }] }, source_kind: 'tiet' });
+  assert.equal(tiet.mode, 'tiet');
+  assert.ok(tiet.tiet_compare.total >= 2);
+  await assert.rejects(() => h.window.FirebaseClient.handle('/api/ppct/apply-import', { grade: 9, subject_name: 'Tin học', lessons: tiet.lessons, mode: 'tiet' }), /chỉ dùng để đối chiếu/);
+});

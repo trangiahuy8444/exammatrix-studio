@@ -59,6 +59,7 @@ SOURCE_ASSETS = frozenset({
     'styles.css',
     'table-file-helper.js',
     'ppct-parser.js',
+    'matrix-import.js',
     'theme.css',
 })
 

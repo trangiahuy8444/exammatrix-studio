@@ -4190,7 +4190,10 @@
         const result=await ui.ctx.request('/api/matrices/new-version',{id:ui.editing.id});ui.editing=result.matrix;ui.report=result.validation;ui.dirty=false;await refresh();render();
       }else if(action==='archive'){
         const result=await ui.ctx.request('/api/matrices/archive',{id:ui.editing.id,expected_revision:ui.editing.revision,reason:qs('#mx-archive-reason').value});ui.editing=result.matrix;ui.report=result.validation;await refresh();render();message('Đã lưu trữ; các đề cũ vẫn giữ phiên bản đã dùng.');
+      }else if(action==='mx-confirm-all'){
+        const i=ui.importing;if(i&&i.reconcile){i.reconcile.requirements.forEach(r=>i.confirmed.add(r.id));renderImport();}
       }else if(action==='accept-import'){
+        if(!finalizeImportPackage())return;
         const i=ui.importing;const result=i.package?await ui.ctx.request('/api/matrices/import-package',{package:i.package}):await ui.ctx.request('/api/matrices/accept-import',{filename:i.filename,grade:i.grade,content_base64:i.base64});
         ui.editing=result.matrix;ui.report=result.validation;ui.importing=null;ui.dirty=false;await refresh();render();message('Đã nhận bản nguồn. Hãy đối chiếu PPCT, vị trí câu và các điểm còn thiếu trước khi khóa.');
         await openPreview(ui.editing.id, 'all', 'web');
@@ -4364,8 +4367,9 @@
         id: reqId,
         lesson_code: lessonCode,
         level,
-        text: outcomeText || 'Yêu cầu cần đạt chuẩn GDPT.',
-        ppct_outcome_index: 0,
+        text: outcomeText || '',
+        source_text: outcomeText || '',
+        ppct_outcome_index: null,
         competency: 'NLa'
       });
 
@@ -4913,6 +4917,99 @@ Quy ước:
     }
   }
 
+
+  // ---- Ghép bài và YCCĐ của ma trận nhận từ giáo viên khác với PPCT (KHDH) ----
+  function reconcileImporting(){
+    const i=ui.importing;const C=root.BankCore;
+    const m=i&&(i.package?.matrix||i.candidate);
+    if(!m||!C?.reconcileMatrixImport)return;
+    const g=Number(m.grade||i.grade);m.grade=g;
+    const rc=C.reconcileMatrixImport(m,lessons(g),{grade:g,subject:subject(m)});
+    i.reconcile=rc;i.choices={};i.confirmed=new Set();
+    rc.requirements.forEach(r=>{if(r.confirmed)i.confirmed.add(r.id);else i.choices[r.id]=r.status==='gan'&&Number.isInteger(r.suggested)?String(r.suggested):'any';});
+    if(i.package)i.package.matrix=rc.matrix;
+    i.candidate=rc.matrix;
+  }
+  function importReqWithChoice(req,choice){
+    const r={...req};
+    if(choice==='any'){r.outcome_mode='any';r.ppct_outcome_index=null;delete r.ppct_outcome_id;}
+    else if(choice==='outside'){delete r.outcome_mode;r.ppct_outcome_index=null;delete r.ppct_outcome_id;}
+    else if(choice!=null&&choice!==''){const pl=lessons(ui.importing.candidate.grade).find(l=>l.lesson_code===r.lesson_code);const hit=pl&&root.BankCore.resolveOutcome(pl,{index:Number(choice)});if(hit){delete r.outcome_mode;r.ppct_outcome_index=hit.index;r.ppct_outcome_id=hit.id;}}
+    return r;
+  }
+  function importReadiness(m,req,choice){
+    const C=root.BankCore;if(!C?.cellEligibility)return '';
+    const kinds={};(m.slots||[]).forEach(s=>(s.parts||[]).forEach(p=>{if(p.requirement_id===req.id)kinds[s.kind]=(kinds[s.kind]||0)+1;}));
+    const r=importReqWithChoice(req,choice);
+    return Object.entries(kinds).map(([k,need])=>{
+      const res=C.cellEligibility({grade:m.grade,subject_name:subject(m),lesson_code:r.lesson_code,level:r.level,type:k,requirements:[r]},ui.ctx.questions||[],ui.ctx.ppct||{lessons:[]});
+      const have=Array.isArray(res?.eligible)?res.eligible.length:0;
+      return `<span class="${have>=need?'':'mx-bad'}">${E(NAMEShort(k))}: cần ${need}, có ${have}</span>`;
+    }).join(' · ');
+  }
+  function importScopeNote(m){
+    const plans=(root.store&&Array.isArray(root.store.assessmentPlans)?root.store.assessmentPlans:(ui.ctx.assessmentPlans||[]));
+    let plan=plans.find(p=>Number(p.grade)===Number(m.grade)&&p.exam_type===m.exam_type);
+    if(!plan&&root.BankAssessmentPlan?.buildDefaultAssessmentPlans)plan=root.BankAssessmentPlan.buildDefaultAssessmentPlans(m.grade,subject(m)).find(p=>p.exam_type===m.exam_type);
+    if(!plan||!Array.isArray(plan.scope_lessons)||!plan.scope_lessons.length)return '';
+    const scope=new Set(plan.scope_lessons.map(String));
+    const inM=[...new Set((m.lessons||[]).map(l=>l.lesson_code))];
+    const outside=inM.filter(c=>!scope.has(c)),missing=[...scope].filter(c=>!inM.includes(c));
+    if(!outside.length&&!missing.length)return `<p class="small" style="color:#166534">Phạm vi bài khớp kế hoạch kiểm tra đánh giá ${E(m.exam_type)} Khối ${E(m.grade)}.</p>`;
+    return `<p class="small" style="color:#b45309">So với kế hoạch kiểm tra đánh giá ${E(m.exam_type)} Khối ${E(m.grade)}: ${outside.length?`bài ngoài phạm vi ${outside.map(E).join(', ')}`:''}${outside.length&&missing.length?'; ':''}${missing.length?`bài trong phạm vi chưa có câu ${missing.map(E).join(', ')}`:''}. Chỉ cảnh báo, ma trận gốc giữ nguyên.</p>`;
+  }
+  function renderReconcileHtml(){
+    const i=ui.importing,rc=i&&i.reconcile;if(!rc)return '';
+    const m=i.candidate,g=Number(m.grade);
+    const pl=lessons(g).filter(l=>!['assessment','review'].includes(l.section));
+    const pending=rc.requirements.filter(r=>!i.confirmed.has(r.id)).length;
+    const unmatched=rc.lessons.filter(l=>!l.lesson_code).length;
+    const statusTag=r=>r.status==='khop'?'<span class="badge" style="background:#dcfce7;color:#166534">Khớp</span>':r.status==='gan'?`<span class="badge" style="background:#fef3c7;color:#92400e">Gần khớp ${Math.round(r.score*100)}%</span>`:'<span class="badge" style="background:#fee2e2;color:#991b1b">Không khớp</span>';
+    const lessonRows=rc.lessons.map((l,k)=>`<tr><td>${E(l.source_title)}</td><td><select data-mx-lesson="${k}">${l.lesson_code?'':opt('','— Chọn bài trong PPCT —',true)}${pl.map(x=>opt(x.lesson_code,`${x.lesson_code} · ${x.lesson_name_source||x.lesson_name||''}`,x.lesson_code===l.lesson_code)).join('')}</select></td><td class="small">${l.how==='so_bai'?'Theo số bài':l.how==='ten'?`Theo tên bài (${Math.round(l.score*100)}%)`:l.how==='nhieu_bai'?'Dòng gộp nhiều bài: chọn một bài':'Chưa ghép được'}</td></tr>`).join('');
+    const reqRows=rc.requirements.filter(r=>r.status!=='moi_yccd').map(r=>{
+      const req=(m.requirements||[]).find(x=>x.id===r.id)||{};
+      const lesson=pl.find(x=>x.lesson_code===req.lesson_code);
+      const outs=Array.isArray(lesson?.outcomes)?lesson.outcomes:[];
+      const choice=r.status==='khop'&&i.choices[r.id]===undefined?String(req.ppct_outcome_index):i.choices[r.id];
+      const sel=`<select data-mx-outcome="${E(r.id)}">${outs.map((o,ix)=>opt(String(ix),`YCCĐ ${ix+1}: ${String(o).slice(0,110)}`,String(ix)===choice)).join('')}${opt('any','Mọi YCCĐ của bài (chỉ xét bài, mức độ, dạng)',choice==='any')}${opt('outside','YCCĐ ngoài KHDH (giữ chữ gốc, chưa có nguồn câu)',choice==='outside')}</select>`;
+      return `<tr${i.confirmed.has(r.id)?'':' style="background:#fffbeb"'}><td>${E(req.lesson_code)}<br><span class="small muted">${E(req.level)}</span></td><td>${E(req.source_text||req.text||'(không có chữ trong bản đặc tả)')}</td><td>${statusTag(r)}<br>${sel}<div class="small" style="margin-top:4px">${importReadiness(m,req,choice)}</div></td><td style="text-align:center"><input type="checkbox" data-mx-confirm="${E(r.id)}" ${i.confirmed.has(r.id)?'checked':''} aria-label="Đã xác nhận"></td></tr>`;
+    }).join('');
+    return `<div class="card" style="margin-top:14px;border:1px solid #fcd34d">
+      <h3 style="margin-top:0">Ghép bài và YCCĐ với PPCT Khối ${E(g)} (bắt buộc trước khi lưu)</h3>
+      <p class="small">Chữ YCCĐ của ma trận gốc được giữ nguyên để in bảng đặc tả. Ứng dụng chỉ lưu thêm mã YCCĐ của KHDH để lấy câu từ ngân hàng. <strong>${rc.summary.lessons-unmatched}/${rc.summary.lessons}</strong> bài đã ghép · YCCĐ: ${rc.summary.khop} khớp, ${rc.summary.gan} gần khớp, ${rc.summary.khong} không khớp · <strong>${pending}</strong> dòng chưa xác nhận.</p>
+      ${importScopeNote(m)}
+      ${Array.isArray(i.issues)&&i.issues.length?`<ul class="mx-errors">${i.issues.slice(0,12).map(x=>`<li>${E(x.message||x)}</li>`).join('')}</ul>`:''}
+      <div class="table-wrap"><table class="ppct-table"><thead><tr><th>Bài trong ma trận gốc</th><th>Bài trong PPCT</th><th>Cách ghép</th></tr></thead><tbody>${lessonRows}</tbody></table></div>
+      <div class="actions" style="margin:10px 0"><button type="button" data-action="mx-confirm-all">Xác nhận tất cả lựa chọn đang hiển thị</button><span class="small muted">Gần khớp: chọn sẵn YCCĐ gợi ý. Không khớp: chọn sẵn "Mọi YCCĐ của bài". Đổi lựa chọn nếu cần rồi đánh dấu xác nhận.</span></div>
+      <div class="table-wrap"><table class="ppct-table"><thead><tr><th>Bài · mức độ</th><th>YCCĐ trong ma trận gốc</th><th>YCCĐ trong KHDH · số câu sẵn có</th><th>Xác nhận</th></tr></thead><tbody>${reqRows}</tbody></table></div>
+    </div>`;
+  }
+  function bindReconcile(){
+    const i=ui.importing;if(!i||!i.reconcile)return;
+    ui.container.querySelectorAll('[data-mx-outcome]').forEach(el=>el.onchange=()=>{i.choices[el.dataset.mxOutcome]=el.value;i.confirmed.add(el.dataset.mxOutcome);renderImport();});
+    ui.container.querySelectorAll('[data-mx-confirm]').forEach(el=>el.onchange=()=>{const id=el.dataset.mxConfirm;if(el.checked){i.confirmed.add(id);if(i.choices[id]===undefined){const req=i.candidate.requirements.find(x=>x.id===id);if(req&&Number.isInteger(req.ppct_outcome_index))i.choices[id]=String(req.ppct_outcome_index);}}else i.confirmed.delete(id);renderImport();});
+    ui.container.querySelectorAll('[data-mx-lesson]').forEach(el=>el.onchange=()=>{
+      const row=i.reconcile.lessons[Number(el.dataset.mxLesson)];if(!row||!el.value)return;
+      const m=i.candidate,from=(m.lessons||[]).find(l=>(l.source_title||l.title)===row.source_title);
+      const old=from?from.lesson_code:row.lesson_code||row.source_code;
+      if(from){from.lesson_code=el.value;from.title=String(el.selectedOptions[0].textContent).replace(/^\S+\s·\s/,'').replace(/^Bài\s+\S+\s*[.:-]\s*/i,'');}
+      (m.requirements||[]).forEach(r=>{if(r.lesson_code===old){r.lesson_code=el.value;delete r.ppct_outcome_id;r.ppct_outcome_index=null;delete r.match;}});
+      reconcileImporting();renderImport();
+    });
+  }
+  function finalizeImportPackage(){
+    const i=ui.importing;if(!i||!i.reconcile)return true;
+    const unmatched=i.reconcile.lessons.filter(l=>!(i.candidate.lessons||[]).some(x=>x.lesson_code&&lessons(i.candidate.grade).some(p=>p.lesson_code===x.lesson_code)&&(x.source_title||x.title)===l.source_title));
+    if(unmatched.length){message(`Còn ${unmatched.length} bài chưa ghép với PPCT: ${unmatched.map(x=>x.source_title).join('; ')}. Hãy chọn bài trong PPCT trước khi lưu.`,true);return false;}
+    const pending=i.reconcile.requirements.filter(r=>!i.confirmed.has(r.id));
+    if(pending.length){message(`Còn ${pending.length} dòng YCCĐ chưa xác nhận. Đánh dấu "Xác nhận" từng dòng hoặc bấm "Xác nhận tất cả lựa chọn đang hiển thị".`,true);return false;}
+    const choices={};for(const id of i.confirmed)if(i.choices[id]!==undefined)choices[id]=i.choices[id];
+    const out=root.BankCore.applyMatrixOutcomeChoices(i.candidate,lessons(i.candidate.grade),choices);
+    (out.matrix.requirements||[]).forEach(r=>{if(r.match)r.match={status:r.match.status,confirmed:true,choice:r.match.choice??null,score:r.match.score??null};});
+    out.matrix.reconciliation={confirmed:false,issues:(i.issues||[]).map(x=>({code:x.code||'nhap',message:x.message||String(x)}))};
+    if(i.package)i.package.matrix=out.matrix;else i.package={format:'asian-school-matrix',schema_version:1,matrix:out.matrix};
+    return true;
+  }
   function renderImport(){
     const i=ui.importing;
     qs('#mx-work').innerHTML=`<section class="card">
@@ -4934,6 +5031,7 @@ Quy ước:
         <div class="field"><label for="mx-import-grade">Khối lớp</label><select id="mx-import-grade">${grades().map(g=>opt(g,'Khối '+g,i.grade===g)).join('')}</select></div>
         <div class="field span2"><label for="mx-file">Chọn tệp Excel (.xlsx, .csv), Markdown (.md), JSON hoặc Word (.docx)</label><input type="file" id="mx-file" accept=".xlsx,.xls,.csv,.tsv,.docx,.json,.md,.txt"></div>
       </div>
+      ${renderReconcileHtml()}
       <div id="mx-import-result">
         ${i.package?`<p class="callout">${E(packageSummary(i.package))}</p>`:i.candidate?`<p class="callout">Đã nhận dạng ${E(i.candidate.profile||'THCS')} · Khối ${i.grade} · ${i.candidate.slots?.length||0} vị trí câu hỏi. Đạt chuẩn cấu trúc ma trận & đặc tả.</p><ul class="mx-errors">${(i.issues||[]).map(x=>`<li>${E(x.message||x)}</li>`).join('')}</ul><p class="muted">Các chỉ báo và ánh xạ sẽ được mở ở màn hình đối chiếu. Nội dung gốc được bảo toàn.</p>`:'<p class="muted">Hỗ trợ tệp Excel (.xlsx, .csv), Markdown (.md), gói JSON chuẩn và Word (.docx). Bấm nút tải mẫu ở trên để xem định dạng chuẩn.</p>'}
         ${i.package||i.candidate?'<button class="primary" data-action="accept-import">Lưu bản nhận để đối chiếu & khóa</button>':''}
@@ -4952,6 +5050,7 @@ Quy ước:
       `:''}
     </section>`;
 
+    bindReconcile();
     const btnExcel = qs('#mx-download-excel-sample');
     if (btnExcel) btnExcel.onclick = () => downloadMatrixExcelSample(Number(qs('#mx-import-grade').value || 9));
     const btnJson = qs('#mx-download-json-sample');
@@ -5009,9 +5108,15 @@ Quy ước:
       } else {
         if(file.size>8*1024*1024) throw new Error('Word phải nhỏ hơn 8 MB.');
         const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});
-        const result=await ui.ctx.request('/api/matrices/inspect-docx',{filename:file.name,grade,content_base64:base64});
-        ui.importing={...result,grade,filename:file.name,base64};
+        if(root.MatrixImport){
+          const read=await root.MatrixImport.readMatrixDocx(new Uint8Array(await file.arrayBuffer()),{grade,filename:file.name});
+          ui.importing={grade,candidate:read.matrix,package:{format:'asian-school-matrix',schema_version:1,matrix:read.matrix},filename:file.name,issues:read.issues};
+        }else{
+          const result=await ui.ctx.request('/api/matrices/inspect-docx',{filename:file.name,grade,content_base64:base64});
+          ui.importing={...result,grade,filename:file.name,base64};
+        }
       }
+      reconcileImporting();
       renderImport();
     });
   }

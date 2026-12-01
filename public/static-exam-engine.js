@@ -297,11 +297,40 @@
     });if(!near(total,10))fail('Tổng điểm phân bố phải bằng 10.');
     if(slots.length>500)fail('Phân bố vượt giới hạn 500 câu.');return {matrix:null,slots,blueprint:clone(p.blueprint)};
   }
-  function cellGroups(src,ppct) {
+  function matrixCellAvailability(questions,m,s,ppct,available){
+    const refs=s.requirements.map(r=>({r,l:lesson(ppct,m,r.lesson_code)}));
+    const sameAxis=questions.filter(q=>q?.review_status==='approved'&&q.grade===m.grade&&
+      subject(q.subject_name)===subject(m.subject_name)&&q.type===s.slot.kind&&
+      refs.every(({r})=>q.lesson_code===r.lesson_code&&q.level===r.level));
+    const mapped=sameAxis.filter(q=>refs.every(({r,l})=>l&&outcomeOk(q,r,l)));
+    const ready=mapped.filter(technical).length;
+    return {approved_same_axis:sameAxis.length,matching_outcome:mapped.length,
+      technical_excluded:mapped.length-ready,duplicate_excluded:Math.max(0,ready-available)};
+  }
+
+  function cellGroups(src,ppct,diagnoseBank) {
     const groups=new Map();
-    for(const s of src.slots){let c=s.cell;if(!c){const r=s.requirements[0],l=lesson(ppct,src.matrix,r.lesson_code);c={lesson_code:r.lesson_code,type:s.slot.kind,level:r.level,outcomes:anyOutcome(r)?list(l.outcomes).filter(text):[l.outcomes[r.ppct_outcome_index]]};}
-      const key=[c.lesson_code,c.type,c.level,...c.outcomes].join('|');if(!groups.has(key))groups.set(key,{...c,key,need:0,points:[],pool:[]});const g=groups.get(key);g.need++;g.points.push(s.slot.parts.reduce((sum,p)=>sum+Number(p.points),0));g.pool=unique([...g.pool,...s.candidates]);
-    }return [...groups.values()];
+    for(const s of src.slots){
+      let c=s.cell;
+      if(!c){
+        const r=s.requirements[0],l=lesson(ppct,src.matrix,r.lesson_code);
+        const outcome=anyOutcome(r)?null:core.matrixRequirementOutcome(l,r);
+        c={lesson_code:r.lesson_code,type:s.slot.kind,level:r.level,
+          outcomes:anyOutcome(r)?list(l.outcomes).filter(text):[outcome?.text].filter(text)};
+      }
+      const key=[c.lesson_code,c.type,c.level,...c.outcomes].join('|');
+      if(!groups.has(key))groups.set(key,{...c,key,need:0,points:[],pool:[],sample:s});
+      const g=groups.get(key);
+      g.need++;
+      g.points.push(s.slot.parts.reduce((sum,p)=>sum+Number(p.points),0));
+      g.pool=unique([...g.pool,...s.candidates]);
+    }
+    return [...groups.values()].map(({sample,...cell})=>{
+      if(diagnoseBank&&src.matrix&&cell.pool.length<cell.need){
+        cell.availability_details=matrixCellAvailability(diagnoseBank,src.matrix,sample,ppct,cell.pool.length);
+      }
+      return cell;
+    });
   }
   // Nhóm ô "theo ngân hàng" khi chưa có ma trận: bài × dạng × mức độ từ câu đã duyệt của khối (trọng số = số câu có sẵn).
   function bankGroups(data,p) {
@@ -316,7 +345,7 @@
   const TYPE_NAME={MC:'trắc nghiệm',YN:'Đúng/Sai',SHORT:'trả lời ngắn',ES:'tự luận'};
   function plan(data,payload) {
     const p=payload||{},fromBank=p.from_bank===true&&!p.matrix_id&&!p.template_id&&!(Array.isArray(p.blueprint)&&p.blueprint.length);
-    const src=fromBank?null:source(data,p),groups=fromBank?bankGroups(data,p):cellGroups(src,data.bank.ppct);
+    const src=fromBank?null:source(data,p),groups=fromBank?bankGroups(data,p):cellGroups(src,data.bank.ppct,p.exam_readiness===true?data.bank.questions:null);
     const counts=p.counts,typeCounts=p.type_counts;let remaining=p.total;
     if(p.lesson_counts!=null)fail('Chưa hỗ trợ chia câu theo bài; hãy dùng số câu theo ô.');
     if(obj(counts)&&Object.keys(counts).some(key=>!groups.some(g=>g.key===key)))fail('Khóa ô đề cương không thuộc ma trận.');

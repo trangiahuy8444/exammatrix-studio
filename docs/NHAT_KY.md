@@ -1,3 +1,7 @@
+## 01/12/2026 — Kế hoạch sửa nhập PPCT, ghép YCCĐ ma trận, đề cương theo nhóm
+
+- Tái hiện trên tệp thật: đọc Excel "Tiết theo PPCT" của tổ ra 48 "bài" là tên môn (đọc nhầm trang `DM_MonHoc`); nhập KHDH Tin 10 bằng Word trên Pages mất cả 4 tiết kiểm tra do ô gộp; YCCĐ mất dấu chấm cuối; nhập ma trận Excel/Markdown luôn gán YCCĐ đầu tiên của bài. KHDH, kế hoạch KTĐG của tổ (01/12/2026) và ngân hàng bản 28/10 khớp nguyên văn với nhau.
+- Viết [kế hoạch sửa nhập PPCT và ghép YCCĐ](KE_HOACH_SUA_NHAP_PPCT_VA_GHEP_YCCD.md) và [kế hoạch đề cương, đề thi theo nhóm câu](KE_HOACH_DE_CUONG_VA_DE_THI_THEO_NHOM.md). Chưa sửa mã. Chờ giáo viên chốt cách đếm 90% (điểm hay số câu) và lưu bản kế hoạch KTĐG mới.
 ## 01/12/2026 — Đề cương linh hoạt ưu tiên câu đúng YCCĐ; hết lỗi ngẫu nhiên của kiểm thử luồng giáo viên
 
 - `e2e_teacher_workflow` lỗi khoảng một nửa số lần (kể cả trên `main` cũ): đề chỉ có 5/8 câu thuộc đề cương, dưới mức 70%. Nguyên nhân: đề cương linh hoạt (`/api/revisions/propose`, `flexible`) bốc câu theo mã ngẫu nhiên, có thể lấy câu lệch YCCĐ của ô; lúc tạo đề, phần mềm ưu tiên câu đúng YCCĐ (quyết định ở `dfb3301`) nên bỏ câu đề cương lệch đó. Mã câu sinh ngẫu nhiên mỗi lần chạy nên kết quả lúc đạt lúc không.

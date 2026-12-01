@@ -1460,7 +1460,7 @@
     const flexSlots=resolveFlexSource(genPayload,p,targetMatrix);
     let revision=genPayload.revision_id?own(find(data.revisions,genPayload.revision_id)):null;
     if(revision&&Number(revision.grade)!==Number(genPayload.grade))fail('Đề cương phải cùng khối, môn và kì kiểm tra.');
-    let createdRev=null;
+    let createdRev=null;const groupWarnings=[];
     if(!revision){
      const revSet=new Set();
      if(p.revision_counts&&typeof p.revision_counts==='object'&&Object.values(p.revision_counts).some(v=>Number(v)>0)){
@@ -1470,7 +1470,7 @@
        const gk=[normLesson(parts[0]),String(parts[1]||'').toUpperCase(),normLevel(parts[2])].join('|');
        wantByGroup.set(gk,(wantByGroup.get(gk)||0)+Math.max(0,Math.floor(Number(v)||0)));
       });
-      const takenByGroup=new Map();
+      const takenByGroup=new Map(),idsByGroup=new Map();
       for(const entry of flexSlots){
        const srcCell=(entry.requirements&&entry.requirements[0])||entry.cell||{};
        const gk=[normLesson(srcCell.lesson_code),String(entry.slot?.kind||'').toUpperCase(),normLevel(srcCell.level)].join('|');
@@ -1478,9 +1478,18 @@
        if((takenByGroup.get(gk)||0)<limit){
         for(const q of (entry.candidates||[])){
          if((takenByGroup.get(gk)||0)>=limit)break;
-         if(!revSet.has(q.id)){revSet.add(q.id);takenByGroup.set(gk,(takenByGroup.get(gk)||0)+1);}
+         if(!revSet.has(q.id)){revSet.add(q.id);takenByGroup.set(gk,(takenByGroup.get(gk)||0)+1);idsByGroup.set(gk,[...(idsByGroup.get(gk)||[]),q.id]);}
         }
        }
+      }
+      // Nhóm câu tự gom: bốc k câu trong nhóm thay cho cùng số câu khác của ô (core.applyQuestionGroupCounts).
+      if(p.group_counts&&typeof p.group_counts==='object'&&Object.values(p.group_counts).some(v=>Number(v)>0)){
+       const C2=root.BankCore||(typeof require==='function'?require('./core.js'):null);
+       const cellsG=[...wantByGroup].map(([gk,limit])=>{const [l,k,lv]=gk.split('|');return {lesson_code:l,type:k,level:lv,requested:limit,question_ids:idsByGroup.get(gk)||[]};});
+       const groupsG=(Array.isArray(data.bank.question_groups)?data.bank.question_groups:[]).filter(x=>Number(x.grade)===Number(genPayload.grade));
+       const applied=C2.applyQuestionGroupCounts({cells:cellsG},groupsG,p.group_counts,bank,{seed:String(genPayload.seed??'')});
+       revSet.clear();applied.question_ids.forEach(qid=>revSet.add(qid));
+       groupWarnings.push(...(applied.warnings||[]));
       }
      }
      if(!revSet.size){
@@ -1512,10 +1521,20 @@
     return result({exams,exams_all:data.exams,revisions:data.revisions,revision,revision_size:revision.questions.length,
      outside_per_exam:exams[0].questions.filter(q=>!revIdSet.has(q.id)).length,
      outside_points_per_exam:Math.round(exams[0].questions.filter(q=>!revIdSet.has(q.id)).reduce((n,q)=>n+(Number(q.points)||0),0)*100)/100,
-     warnings:[...(shared?['Các đề trong bộ có dùng chung câu; hãy xem báo cáo so sánh trước khi chọn dùng.']:[]),...new Set(flexWarnings)]},true);
+     warnings:[...(shared?['Các đề trong bộ có dùng chung câu; hãy xem báo cáo so sánh trước khi chọn dùng.']:[]),...new Set([...groupWarnings,...flexWarnings])]},true);
    }
    let revision=p.revision_id?own(find(data.revisions,p.revision_id)):null;
-   if(!revision){const plan=engine.proposeRevision(data,{...p,subject_name:subject,counts:p.revision_counts,total:p.revision_total});revision=saveRevision({title:p.title+' — Đề cương',grade:p.grade,question_ids:plan.question_ids});}
+   let setGroupWarnings=[];
+   if(!revision){
+    let plan=engine.proposeRevision(data,{...p,subject_name:subject,counts:p.revision_counts,total:p.revision_total});
+    if(p.group_counts&&typeof p.group_counts==='object'&&Object.values(p.group_counts).some(v=>Number(v)>0)){
+     const C2=root.BankCore||(typeof require==='function'?require('./core.js'):null);
+     const groupsG=(Array.isArray(data.bank.question_groups)?data.bank.question_groups:[]).filter(x=>Number(x.grade)===Number(p.grade));
+     plan=C2.applyQuestionGroupCounts(plan,groupsG,p.group_counts,bank,{seed:String(p.seed??'')});
+     setGroupWarnings=plan.warnings||[];
+    }
+    revision=saveRevision({title:p.title+' — Đề cương',grade:p.grade,question_ids:plan.question_ids});
+   }
    const setId=id('SET'),exams=[];
    const ts=now();
    for(let n=0;n<count;n++){
@@ -1528,7 +1547,8 @@
    const shared=exams.some((e,i)=>exams.slice(i+1).some(other=>e.questions.some(q=>other.questions.some(x=>x.id===q.id))));
    return result({exams,exams_all:data.exams,revisions:data.revisions,revision,revision_size:revision.questions.length,
     outside_per_exam:exams[0].questions.filter(q=>!revision.question_ids.includes(q.id)).length,
-    warnings:shared?['Các đề trong bộ có dùng chung câu; hãy xem báo cáo so sánh trước khi chọn dùng.']:[]},true);
+    outside_points_per_exam:Math.round(exams[0].questions.filter(q=>!revision.question_ids.includes(q.id)).reduce((n,q)=>n+(Number(q.points)||0),0)*100)/100,
+    warnings:[...(shared?['Các đề trong bộ có dùng chung câu; hãy xem báo cáo so sánh trước khi chọn dùng.']:[]),...setGroupWarnings]},true);
   }
   if(path==='/api/exams/transition'){
    const old=own(find(data.exams,p.id)),exam=await transition(old,p.action);put(data.exams,exam);return result({exam,exams:data.exams},true);

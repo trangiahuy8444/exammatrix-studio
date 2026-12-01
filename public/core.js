@@ -166,13 +166,14 @@ function distributeCounts(cells,total){
     const lessonCodes=new Set((context.lessons||[]).map(l=>l.lesson_code));
     const validOutcomes=r=>r.outcomes===undefined||(Array.isArray(r.outcomes)&&r.outcomes.every(o=>typeof o==='string'&&(context.lessons||[]).some(l=>l.lesson_code===r.lesson_code&&(l.outcomes||[]).includes(o))));
     const blueprint=(Array.isArray(v.blueprint)?v.blueprint:[]).slice(0,500).filter(r=>r&&lessonCodes.has(r.lesson_code)&&['MC','SHORT','ES'].includes(r.type)&&['Biết','Hiểu','Vận dụng','Vận dụng cao'].includes(r.level)&&Number.isInteger(r.count)&&r.count>0&&r.count<=10000&&number(r.points_per_question,.001,100,null)!==null&&validOutcomes(r)).map(r=>({lesson_code:r.lesson_code,type:r.type,level:r.level,count:r.count,points_per_question:r.points_per_question,...(r.outcomes===undefined?{}:{outcomes:[...new Set(r.outcomes)]})}));
+    const set_group_counts={};if(v.set_group_counts&&typeof v.set_group_counts==='object'&&!Array.isArray(v.set_group_counts))Object.entries(v.set_group_counts).slice(0,200).forEach(([k,n])=>{if(k.length<=120&&!['__proto__','constructor','prototype'].includes(k)&&Number.isInteger(n)&&n>=0&&n<=1000)set_group_counts[k]=n;});
     const set_counts={};if(v.set_counts&&typeof v.set_counts==='object'&&!Array.isArray(v.set_counts))Object.entries(v.set_counts).slice(0,500).forEach(([k,n])=>{if(k.length<=500&&!['__proto__','constructor','prototype'].includes(k)&&Number.isInteger(n)&&n>=0&&n<=10000)set_counts[k]=n;});
-    return {...(v.prefer_verified===true?{prefer_verified:true}:{}),grade,exam_type,title:text(v.title),duration:number(v.duration,1,240,45),seed:text(v.seed,200)||'2026',revision_id:revision(v.revision_id),matrix_id,template_id,blueprint,similarity_percent:number(v.similarity_percent,90,100,90),similarity_mode:v.similarity_mode==='exact'?'exact':'min',set_count:Number.isInteger(v.set_count)?number(v.set_count,1,6,2):2,set_rev:revision(v.set_rev)||'auto',set_counts};
+    return {...(v.prefer_verified===true?{prefer_verified:true}:{}),grade,exam_type,title:text(v.title),duration:number(v.duration,1,240,45),seed:text(v.seed,200)||'2026',revision_id:revision(v.revision_id),matrix_id,template_id,blueprint,similarity_percent:number(v.similarity_percent,90,100,90),similarity_mode:['exact','min','points'].includes(v.similarity_mode)?v.similarity_mode:'points',set_count:Number.isInteger(v.set_count)?number(v.set_count,1,6,2):2,set_rev:revision(v.set_rev)||'auto',set_counts,set_group_counts};
   }
   function saveExamDraft(storage,scope,draft){
     try{
       const key=examDraftKey(scope);if(!key)return false;
-      const fields=['grade','exam_type','title','duration','seed','revision_id','matrix_id','template_id','similarity_percent','similarity_mode','set_count','set_rev','set_counts','prefer_verified'];
+      const fields=['grade','exam_type','title','duration','seed','revision_id','matrix_id','template_id','similarity_percent','similarity_mode','set_count','set_rev','set_counts','set_group_counts','prefer_verified'];
       const value=Object.fromEntries(fields.map(k=>[k,draft[k]]));
       value.blueprint=(Array.isArray(draft.blueprint)?draft.blueprint:[]).map(r=>r&&Object.fromEntries(['lesson_code','type','level','count','points_per_question','outcomes'].map(k=>[k,r[k]])));
       value.set_counts=Object.fromEntries(Object.entries(draft.set_counts||{}).slice(0,500).filter(([k,n])=>k.length<=500&&!['__proto__','constructor','prototype'].includes(k)&&Number.isInteger(n)&&n>=0&&n<=10000));
@@ -796,7 +797,7 @@ function syncEditedQuestionsFromSheet(sheet,record){
     revisions:{title:'Đề cương ôn tập',purpose:'Chọn bộ câu hỏi công bố cho học sinh ôn tập. Đề kiểm tra phải lấy từ hoặc bám sát đề cương (mặc định đúng 9 điểm từ đề cương, 1 điểm năng lực ngoài đề cương).',
       steps:['Chọn khối, lọc câu ở ngân hàng rồi bấm "Thêm câu đang lọc của khối…" hoặc thêm từng câu.',
         'Bấm "Xem toàn bộ đang chọn" để rà lại danh sách.',
-        'Nhóm câu tự gom ở Ngân hàng hiện trong khung "Nhóm câu tự gom" khi nhóm thuộc ô của ma trận đang chọn: nhập số câu bốc từ nhóm rồi bấm bốc như thường.',
+        'Nhóm câu tự gom ở Ngân hàng hiện trong khung "Nhóm câu tự gom" khi nhóm thuộc ô của ma trận đang chọn: nhập số câu bốc từ nhóm rồi bấm bốc như thường. Thẻ "Tạo bộ đề" (khi chọn tự lập đề cương) cũng có khung này.',
         'Đặt "Tên phiên bản" rồi "Lưu phiên bản đề cương". Mỗi lần lưu là một bản chụp cố định, không đổi theo ngân hàng.',
         'Muốn chỉnh bản đã lưu: mở bản đó, sửa, rồi "Cập nhật…" hoặc "Lưu thành bản mới".',
         '"📥 Import Đề cương (.docx / .json / .md)" để nhập đề cương có sẵn: câu mới được thêm vào Ngân hàng ở trạng thái Nháp, câu đã có thì dùng lại.',

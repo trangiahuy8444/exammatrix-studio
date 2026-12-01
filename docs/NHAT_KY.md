@@ -1,3 +1,9 @@
+## 01/12/2026 — Tạo bộ đề dùng nhóm câu tự gom
+
+- "Tạo bộ đề" khi tự lập đề cương nhận `group_counts` ở cả nhánh chặt và linh hoạt: bốc k câu của nhóm trong đúng ô, thay cho cùng số câu khác của ô. Thẻ Tạo bộ đề có khung "Nhóm câu tự gom" (hàm vẽ dùng chung với màn hình Đề cương).
+- Sửa lỗi: bản nháp tạo đề (`core.cleanExamDraft`) đổi chế độ "theo điểm" thành "Tối thiểu" khi mở lại trang. Nay giữ `points` và mặc định là `points`; bản nháp giữ thêm số câu bốc theo nhóm.
+- Node tĩnh 286/286, Python 458 (1 bỏ qua), Django 113.
+
 ## 01/12/2026 — Nhóm câu tự gom
 
 - Ngân hàng: tích chọn các câu cùng bài, mức độ, dạng → "Gom câu đã chọn thành nhóm" (`/api/question-groups/save`, kiểm tra bằng `core.validateQuestionGroup`). Khung "Nhóm câu" liệt kê nhóm tự gom: xem câu (lọc), đổi tên, xóa nhóm (câu vẫn giữ).

@@ -77,3 +77,26 @@ test('Nhóm câu và lịch sử nhập PPCT được giữ khi lưu đám mây 
   assert.deepEqual(back.bank.question_groups.map(g => g.id), ['G1']);
   assert.equal(back.bank.ppct.history.length, 1);
 });
+
+for (const flexible of [false, true]) {
+  test(`Tạo bộ đề ${flexible ? 'linh hoạt' : 'chặt'} tự lập đề cương: dùng số câu bốc theo nhóm`, async () => {
+    let data = fixture();
+    let r = await api.handle('/api/question-groups/save', { group: { name: 'Nhóm khó', question_ids: ['Q9', 'Q10', 'Q11', 'Q12'] } }, data, env); data = r.data;
+    const gid = r.response.group.id;
+    const base = { grade: 9, exam_type: 'GK1', matrix_id: 'M1', subject_name: 'Tin học', flexible, seed: 'b' };
+    const key = (await api.handle('/api/revisions/propose', base, data, env)).response.cells[0].key;
+    r = await api.handle('/api/exams/generate-set', { ...base, title: 'Bộ đề', duration: 45, exam_count: 2, similarity_mode: 'min', similarity_percent: 90, revision_counts: { [key]: 4 }, group_counts: { [gid]: 3 } }, data, env);
+    const rev = r.response.revision;
+    const ids = (rev.question_ids || rev.questions.map(q => q.id));
+    assert.equal(ids.length, 4, 'số câu đề cương của ô không đổi');
+    assert.ok(ids.filter(id => ['Q9', 'Q10', 'Q11', 'Q12'].includes(id)).length >= 3, `đề cương có ít nhất 3 câu của nhóm: ${ids}`);
+    assert.equal(r.response.exams.length, 2);
+  });
+}
+
+test('Bản nháp tạo đề giữ chế độ "theo điểm" (mặc định) và số câu bốc theo nhóm', () => {
+  const ctx = { grades: [9], lessons: [], revisions: [], matrices: [], templates: [] };
+  assert.equal(C.cleanExamDraft({ grade: 9 }, ctx).similarity_mode, 'points');
+  assert.equal(C.cleanExamDraft({ grade: 9, similarity_mode: 'exact' }, ctx).similarity_mode, 'exact');
+  assert.deepEqual(C.cleanExamDraft({ grade: 9, set_group_counts: { 'GRP-1': 2, bad: -1 } }, ctx).set_group_counts, { 'GRP-1': 2 });
+});

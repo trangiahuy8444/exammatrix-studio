@@ -9,7 +9,7 @@
  function draft(record,prefix){const r=clone(record);for(const k of ['approved_hash','approved_by','approved_at','locked_at','published_at','published_by','locked_by','usage','lifecycle','verification','exam_set','parent_exam_id','lms_results'])delete r[k];r.id=id(prefix);r.status='drafting';r.created_at=now();return r;}
  // Thông tin bộ đề giống bản Python (bank_service.generate_exam_set): id, title, revision_id, exam_ids, created_at, index, count.
  function stampExamSet(exams,{id,title,revision_id}){const exam_ids=exams.map(e=>e.id),created_at=new Date().toISOString();exams.forEach((e,i)=>{e.exam_set={id,title,revision_id,exam_ids,created_at,index:i+1,count:exams.length};});}
- function canHandle(path){return /^\/api\/(exams|revisions|questions|matrices|assessment-plans|knowledge)(\/|$)/.test(path)||['/api/bank/import','/api/bank/save','/api/bank/save-question','/api/bank/delete-question','/api/ppct/clear-grade','/api/ppct/restore-grade'].includes(path);}
+ function canHandle(path){return /^\/api\/(exams|revisions|questions|question-groups|matrices|assessment-plans|knowledge)(\/|$)/.test(path)||['/api/bank/import','/api/bank/save','/api/bank/save-question','/api/bank/delete-question','/api/ppct/clear-grade','/api/ppct/restore-grade'].includes(path);}
  async function handle(path,body,input,env={}){
   const data=clone(input),p=body||{},engine=env.engine||root.BankStaticEngine,workflow=env.workflow||root.BankStaticWorkflow;
   if(!engine||!workflow)fail('Bộ xử lý ra đề chưa nạp xong. Vui lòng tải lại trang.',503);
@@ -596,6 +596,35 @@
    data.bank.ppct=data.bank.ppct||{lessons:[],cleared_grades:[]};
    data.bank.ppct.cleared_grades=(data.bank.ppct.cleared_grades||[]).filter(x=>Number(x)!==grade&&x!==`${targetSubject}:${grade}`);
    return result({bank:data.bank},true);
+  }
+  if(path==='/api/question-groups/save'){
+   const C2=root.BankCore||(typeof require==='function'?require('./core.js'):null);
+   const g=p.group||{};
+   const v=C2.validateQuestionGroup(g,bank);
+   if(!v.ok)fail(v.errors.join(' '),400,{errors:v.errors});
+   if(!Array.isArray(data.bank.question_groups))data.bank.question_groups=[];
+   const prev=g.id?data.bank.question_groups.find(x=>x.id===g.id):null;
+   if(g.id&&!prev)fail('Không tìm thấy nhóm câu.',404);
+   if(data.bank.question_groups.some(x=>x.id!==g.id&&Number(x.grade)===v.fields.grade&&normSubj(x.subject_name)===normSubj(v.fields.subject_name)&&String(x.name).trim().toLowerCase()===v.fields.name.toLowerCase()))fail('Đã có nhóm cùng tên trong khối này.');
+   const ts=now();
+   const saved={...(prev||{}),...v.fields,id:prev?.id||id('GRP'),created_at:prev?.created_at||ts,updated_at:ts};
+   data.bank.question_groups=[...data.bank.question_groups.filter(x=>x.id!==saved.id),saved];
+   return result({group:saved,bank:data.bank},true);
+  }
+  if(path==='/api/question-groups/delete'){
+   const list=Array.isArray(data.bank.question_groups)?data.bank.question_groups:[];
+   if(!list.some(x=>x.id===p.id))fail('Không tìm thấy nhóm câu.',404);
+   data.bank.question_groups=list.filter(x=>x.id!==p.id);
+   return result({bank:data.bank},true);
+  }
+  if(path==='/api/revisions/propose'&&p.group_counts&&typeof p.group_counts==='object'&&Object.values(p.group_counts).some(v=>Number(v)>0)){
+   // Nhóm câu tự gom: đề xuất như thường rồi bốc thêm theo nhóm trong đúng ô của nhóm.
+   const C2=root.BankCore||(typeof require==='function'?require('./core.js'):null);
+   const {group_counts,...rest}=p;
+   const inner=await handle('/api/revisions/propose',rest,data,env);
+   const g=Number(p.grade||inner.response?.cells?.[0]?.grade||0);
+   const groups=(Array.isArray(data.bank.question_groups)?data.bank.question_groups:[]).filter(x=>!g||Number(x.grade)===g);
+   return result(C2.applyQuestionGroupCounts(inner.response,groups,group_counts,bank,{seed:String(p.seed||'')}));
   }
   if(path==='/api/revisions/propose'){
    if(p.flexible!==true)return result(engine.proposeRevision(data,{...p,subject_name:subject}));

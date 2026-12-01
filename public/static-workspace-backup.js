@@ -35,6 +35,7 @@
     const bank = { questions };
     if (Array.isArray(source.bank?.ppct?.lessons)) bank.ppct = source.bank.ppct;
     if (Array.isArray(source.bank?.competency_catalogs)) bank.competency_catalogs = source.bank.competency_catalogs;
+    if (Array.isArray(source.bank?.question_groups)) bank.question_groups = source.bank.question_groups;
     const data = { bank };
     for (const key of collections) {
       if (Array.isArray(source[key])) data[key] = source[key];

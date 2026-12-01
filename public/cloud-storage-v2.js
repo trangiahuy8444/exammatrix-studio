@@ -248,6 +248,20 @@
       gradeSlice.ppct.lessons.push(clone(lesson));
     }
 
+    // 3b. Lịch sử nhập PPCT (để hoàn tác) và nhóm câu tự gom: lưu kèm tài liệu PPCT của từng khối.
+    const ppctHistory = Array.isArray(bank.ppct?.history) ? bank.ppct.history : [];
+    for (const h of ppctHistory) {
+      if (!h || typeof h !== 'object') continue;
+      const { gradeSlice } = ensureScopeAndGrade(scopes, sy, h.subject_name || DEFAULT_SUBJECT, Number(h.grade) || 8);
+      (gradeSlice.ppct.history = gradeSlice.ppct.history || []).push(clone(h));
+    }
+    const groups = Array.isArray(bank.question_groups) ? bank.question_groups : [];
+    for (const g of groups) {
+      if (!g || typeof g !== 'object') continue;
+      const { gradeSlice } = ensureScopeAndGrade(scopes, sy, g.subject_name || DEFAULT_SUBJECT, Number(g.grade) || 8);
+      (gradeSlice.ppct.question_groups = gradeSlice.ppct.question_groups || []).push(clone(g));
+    }
+
     // 4. Câu hỏi ngân hàng
     const questions = Array.isArray(bank.questions) ? bank.questions : [];
     for (const q of questions) {
@@ -334,6 +348,8 @@
     const scopes = src.scopes && typeof src.scopes === 'object' ? src.scopes : {};
     const questions = [];
     const lessons = [];
+    const ppctHistory = [];
+    const questionGroups = [];
     const clearedGrades = [];
     const clearedSet = new Set();
     const competencyCatalogs = [];
@@ -371,6 +387,8 @@
         for (const l of (Array.isArray(gSlice.ppct?.lessons) ? gSlice.ppct.lessons : [])) {
           lessons.push(clone(l));
         }
+        for (const h of (Array.isArray(gSlice.ppct?.history) ? gSlice.ppct.history : [])) ppctHistory.push(clone(h));
+        for (const g of (Array.isArray(gSlice.ppct?.question_groups) ? gSlice.ppct.question_groups : [])) questionGroups.push(clone(g));
 
         // Ưu tiên hợp nhất từ question_chunks nếu có, fallback gSlice.questions
         const chunkKeys = Object.keys(gSlice.question_chunks || {}).sort();
@@ -415,9 +433,11 @@
         questions,
         ppct: {
           lessons,
-          cleared_grades: clearedGrades
+          cleared_grades: clearedGrades,
+          ...(ppctHistory.length ? { history: ppctHistory } : {})
         },
-        competency_catalogs: competencyCatalogs
+        competency_catalogs: competencyCatalogs,
+        ...(questionGroups.length ? { question_groups: questionGroups } : {})
       },
       exams,
       revisions,
@@ -457,7 +477,9 @@
         subject_name: subj,
         updated_at: updatedAt,
         cleared: Boolean(gradeSlice.ppct?.cleared),
-        lessons: gradeSlice.ppct?.lessons || []
+        lessons: gradeSlice.ppct?.lessons || [],
+        ...(Array.isArray(gradeSlice.ppct?.history) && gradeSlice.ppct.history.length ? { history: gradeSlice.ppct.history } : {}),
+        ...(Array.isArray(gradeSlice.ppct?.question_groups) && gradeSlice.ppct.question_groups.length ? { question_groups: gradeSlice.ppct.question_groups } : {})
       };
     }
     if (modName === 'assessment_plans') {
@@ -624,7 +646,7 @@
             name: 'ppct',
             bVal: bG.ppct,
             aVal: aG.ppct,
-            hasData: (v) => Boolean(v && ((v.lessons && v.lessons.length > 0) || v.cleared))
+            hasData: (v) => Boolean(v && ((v.lessons && v.lessons.length > 0) || v.cleared || (v.question_groups && v.question_groups.length > 0) || (v.history && v.history.length > 0)))
           },
           {
             name: 'assessment_plans',
@@ -932,6 +954,9 @@
             subject_name: subj,
             cleared: Boolean(ppctDoc.cleared),
             lessons: Array.isArray(ppctDoc.lessons) ? clone(ppctDoc.lessons) : []
+         ,
+            ...(Array.isArray(ppctDoc.history) && ppctDoc.history.length ? { history: clone(ppctDoc.history) } : {}),
+            ...(Array.isArray(ppctDoc.question_groups) && ppctDoc.question_groups.length ? { question_groups: clone(ppctDoc.question_groups) } : {})
           };
         }
         if (apDoc && Array.isArray(apDoc.assessment_plans)) {
@@ -1248,6 +1273,9 @@
               subject_name: subj,
               cleared: Boolean(d.cleared),
               lessons: Array.isArray(d.lessons) ? clone(d.lessons) : []
+           ,
+              ...(Array.isArray(d.history) && d.history.length ? { history: clone(d.history) } : {}),
+              ...(Array.isArray(d.question_groups) && d.question_groups.length ? { question_groups: clone(d.question_groups) } : {})
             };
           } else if (modName === 'assessment_plans' && Array.isArray(d.assessment_plans)) {
             gSlice.assessment_plans = clone(d.assessment_plans);

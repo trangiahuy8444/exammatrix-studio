@@ -1,3 +1,10 @@
+## 01/12/2026 — Nhóm câu tự gom
+
+- Ngân hàng: tích chọn các câu cùng bài, mức độ, dạng → "Gom câu đã chọn thành nhóm" (`/api/question-groups/save`, kiểm tra bằng `core.validateQuestionGroup`). Khung "Nhóm câu" liệt kê nhóm tự gom: xem câu (lọc), đổi tên, xóa nhóm (câu vẫn giữ).
+- Đề cương: khung "Nhóm câu tự gom" cho từng nhóm thuộc ô của ma trận đang chọn; số câu bốc từ nhóm được tính vào số câu của ô (`group_counts`, `core.applyQuestionGroupCounts`), chạy cho cả chế độ chặt và linh hoạt.
+- Lưu trữ: Cloud-First v2 trước đây bỏ mất mọi trường lạ trong `bank`. Nay nhóm câu và lịch sử hoàn tác nhập PPCT (giữ 3 lần gần nhất) được lưu trong tài liệu PPCT của từng khối; bridge và tệp sao lưu giữ `question_groups`.
+- Kiểm thử Node tĩnh 283/283, Python 458 (1 bỏ qua), Django 113. Chrome: gom nhóm, danh sách, lọc theo nhóm (chưa đăng nhập nên không lưu thật). Chưa xem khung bốc theo nhóm ở màn hình Đề cương trên trình duyệt.
+
 ## 01/12/2026 — Làm theo kế hoạch đã duyệt: nhập PPCT, nhập ma trận, đề cương 9 + 1
 
 - Gộp nhánh `codex/on-dinh-luong-ra-de-0-2` (hàm lọc câu chung `core.cellEligibility`, đối soát B6) vào `main`; giải xung đột với 3 commit sáng nay.

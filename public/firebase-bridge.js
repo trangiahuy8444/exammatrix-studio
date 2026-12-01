@@ -190,6 +190,7 @@
       if (cached.bank?.questions) currentWorkspaceData.bank.questions = cached.bank.questions;
       if (cached.bank?.ppct) currentWorkspaceData.bank.ppct = cached.bank.ppct;
       if (cached.bank?.competency_catalogs) currentWorkspaceData.bank.competency_catalogs = cached.bank.competency_catalogs;
+      if (Array.isArray(cached.bank?.question_groups)) currentWorkspaceData.bank.question_groups = cached.bank.question_groups;
       for (const k of ['exams', 'revisions', 'matrices', 'assessment_plans', 'kttx']) {
         if (Array.isArray(cached[k])) currentWorkspaceData[k] = cached[k];
       }
@@ -493,7 +494,8 @@
           bank: {
             questions: questions,
             ppct: { lessons: finalLessons, cleared_grades: cleared },
-            competency_catalogs: Array.isArray(currentWorkspaceData.bank?.competency_catalogs) ? currentWorkspaceData.bank.competency_catalogs : []
+            competency_catalogs: Array.isArray(currentWorkspaceData.bank?.competency_catalogs) ? currentWorkspaceData.bank.competency_catalogs : [],
+            question_groups: Array.isArray(currentWorkspaceData.bank?.question_groups) ? currentWorkspaceData.bank.question_groups : []
           },
           review_checklist: window.BankStaticWorkflow?.checklist || [],
           can_view_answers: true,
@@ -744,7 +746,7 @@
           // Lưu bản PPCT cũ của khối để hoàn tác (giữ 5 lần gần nhất).
           const history = Array.isArray(currentWorkspaceData.bank.ppct.history) ? currentWorkspaceData.bank.ppct.history : [];
           history.push({ at: nowIso, grade, subject_name: targetSubject, filename: body.filename || '', lessons: JSON.parse(JSON.stringify(gradeLessons)) });
-          currentWorkspaceData.bank.ppct.history = history.slice(-5);
+          currentWorkspaceData.bank.ppct.history = history.slice(-3);
           currentWorkspaceData.bank.ppct.lessons = [...otherLessons, ...merged];
           await syncToFirestore(uid, currentWorkspaceData);
           if (window.store && window.store.bank) {
@@ -1101,7 +1103,8 @@
           ppct: (nextData.bank.ppct && Array.isArray(nextData.bank.ppct.lessons)) ? nextData.bank.ppct : fallbackPpct,
           competency_catalogs: Array.isArray(nextData.bank.competency_catalogs)
             ? nextData.bank.competency_catalogs
-            : (currentWorkspaceData.bank?.competency_catalogs || [])
+            : (currentWorkspaceData.bank?.competency_catalogs || []),
+          question_groups: Array.isArray(nextData.bank.question_groups) ? nextData.bank.question_groups : (currentWorkspaceData.bank?.question_groups || [])
         },
         exams: Array.isArray(nextData.exams) ? nextData.exams : [],
         revisions: Array.isArray(nextData.revisions) ? nextData.revisions : [],
@@ -1356,7 +1359,8 @@
           ppct: data?.bank?.ppct && Array.isArray(data.bank.ppct.lessons)
             ? data.bank.ppct
             : { lessons: [], cleared_grades: [] },
-          competency_catalogs: Array.isArray(data?.bank?.competency_catalogs) ? data.bank.competency_catalogs : []
+          competency_catalogs: Array.isArray(data?.bank?.competency_catalogs) ? data.bank.competency_catalogs : [],
+          question_groups: Array.isArray(data?.bank?.question_groups) ? data.bank.question_groups : []
         },
         exams: Array.isArray(data?.exams) ? data.exams : [],
         revisions: Array.isArray(data?.revisions) ? data.revisions : [],
@@ -1532,7 +1536,8 @@
       ...window.store.bank,
       questions: snapshot.bank.questions,
       ppct: snapshot.bank.ppct,
-      ...(Array.isArray(snapshot.bank.competency_catalogs) ? { competency_catalogs: snapshot.bank.competency_catalogs } : {})
+      ...(Array.isArray(snapshot.bank.competency_catalogs) ? { competency_catalogs: snapshot.bank.competency_catalogs } : {}),
+      question_groups: Array.isArray(snapshot.bank.question_groups) ? snapshot.bank.question_groups : []
     };
     window.store.exams = snapshot.exams;
     window.store.revisions = snapshot.revisions;

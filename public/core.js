@@ -767,7 +767,8 @@ function syncEditedQuestionsFromSheet(sheet,record){
         'Bấm "+ Thêm câu hỏi": chọn khối, bài, YCCĐ, mức độ, dạng câu rồi nhập nội dung và đáp án. MC cần đủ 4 phương án kèm giải thích; Đúng/Sai cần đủ 4 ý a–d; Trả lời ngắn cần đáp án; Tự luận cần 4 tiêu chí chấm, tổng 1 điểm.',
         'Bấm "Sửa" trên một câu để chỉnh. Sửa nội dung, đáp án, YCCĐ hoặc mức độ của câu đã duyệt sẽ đưa câu về "Cần sửa lại" và phải duyệt lại.',
         'Tích chọn nhiều câu rồi dùng "Thao tác hàng loạt": "Gửi duyệt", "📤 Xuất Word LMS", "Tạo đề cương từ lựa chọn" hoặc "Xóa câu đã chọn".',
-        '"Nhập câu hỏi (Excel / JSON / Markdown)" để nạp câu mẫu hoặc câu tự biên soạn. "Xuất JSON" tải danh sách câu hỏi.'],
+        '"Nhập câu hỏi (Excel / JSON / Markdown)" để nạp câu mẫu hoặc câu tự biên soạn. "Xuất JSON" tải danh sách câu hỏi.',
+        'Mở "Nhóm câu theo Bài × Mức độ × Dạng" để xem số câu từng nhóm. Muốn gom nhóm riêng: tích chọn các câu cùng bài, mức độ, dạng rồi bấm "Gom câu đã chọn thành nhóm"; khi lập đề cương có thể đặt số câu bốc ngẫu nhiên từ nhóm.'],
       tips:['Câu mới và câu do AI tạo luôn ở trạng thái nháp, không tự lên "Đã duyệt".',
         'Ứng dụng cảnh báo khi câu trùng nguyên văn với câu đã có.']},
     review:{title:'Duyệt câu hỏi',purpose:'Kiểm định từng câu theo phiếu 7 mục trước khi câu được dùng trong đề chính thức.',
@@ -792,9 +793,10 @@ function syncEditedQuestionsFromSheet(sheet,record){
         'Bấm "+ Thêm đợt kiểm tra" hoặc "Nạp KHKTĐG từ tệp". Kiểm tra thời lượng, thời điểm và bài học trước khi lưu.',
         'Bấm "Lập ma trận" trên dòng đợt kiểm tra để mở ma trận với thông tin và phạm vi của đợt đó.'],
       tips:['Chuẩn bị PPCT trước để chọn được đúng bài học khi khai báo phạm vi.']},
-    revisions:{title:'Đề cương ôn tập',purpose:'Chọn bộ câu hỏi công bố cho học sinh ôn tập. Đề kiểm tra phải lấy từ hoặc bám sát đề cương (≥ 90% số câu).',
+    revisions:{title:'Đề cương ôn tập',purpose:'Chọn bộ câu hỏi công bố cho học sinh ôn tập. Đề kiểm tra phải lấy từ hoặc bám sát đề cương (mặc định đúng 9 điểm từ đề cương, 1 điểm năng lực ngoài đề cương).',
       steps:['Chọn khối, lọc câu ở ngân hàng rồi bấm "Thêm câu đang lọc của khối…" hoặc thêm từng câu.',
         'Bấm "Xem toàn bộ đang chọn" để rà lại danh sách.',
+        'Nhóm câu tự gom ở Ngân hàng hiện trong khung "Nhóm câu tự gom" khi nhóm thuộc ô của ma trận đang chọn: nhập số câu bốc từ nhóm rồi bấm bốc như thường.',
         'Đặt "Tên phiên bản" rồi "Lưu phiên bản đề cương". Mỗi lần lưu là một bản chụp cố định, không đổi theo ngân hàng.',
         'Muốn chỉnh bản đã lưu: mở bản đó, sửa, rồi "Cập nhật…" hoặc "Lưu thành bản mới".',
         '"📥 Import Đề cương (.docx / .json / .md)" để nhập đề cương có sẵn: câu mới được thêm vào Ngân hàng ở trạng thái Nháp, câu đã có thì dùng lại.',
@@ -1462,6 +1464,65 @@ function syncEditedQuestionsFromSheet(sheet,record){
     }
     return [...map.values()].sort((a,b)=>(order.get(kNorm(a.lesson_code))??999)-(order.get(kNorm(b.lesson_code))??999)||String(a.lesson_code).localeCompare(String(b.lesson_code),'vi',{numeric:true})||LV.indexOf(a.level)-LV.indexOf(b.level)||KD.indexOf(a.kind)-KD.indexOf(b.kind));
   }
+  // Nhóm câu do giáo viên tự gom (bank.question_groups): mọi câu phải cùng khối, môn, bài, mức độ, dạng
+  // để nhóm nằm trọn trong một ô ma trận. Trả về {ok, errors, fields} (fields: grade, subject_name, lesson_code, level, kind).
+  function validateQuestionGroup(group,questions){
+    const errors=[];
+    const name=String(group?.name||'').trim();
+    if(!name)errors.push('Cần đặt tên nhóm.');
+    if(name.length>80)errors.push('Tên nhóm tối đa 80 kí tự.');
+    const ids=[...new Set(Array.isArray(group?.question_ids)?group.question_ids.map(String):[])];
+    const qs=ids.map(id=>(Array.isArray(questions)?questions:[]).find(q=>q&&String(q.id)===id)).filter(Boolean);
+    if(qs.length<2)errors.push('Một nhóm cần ít nhất 2 câu hỏi có trong ngân hàng.');
+    if(qs.length!==ids.length)errors.push(`${ids.length-qs.length} câu không còn trong ngân hàng.`);
+    const LV=['Biết','Hiểu','Vận dụng','Vận dụng cao'];
+    const sig=q=>[Number(q.grade),kNorm(q.subject_name||'Tin học'),kNorm(q.lesson_code),cellLevel(q.level),String(q.type||'').toUpperCase()].join('|');
+    const sigs=[...new Set(qs.map(sig))];
+    if(sigs.length>1)errors.push('Các câu trong nhóm phải cùng khối, môn, bài, mức độ và dạng câu (để nhóm nằm trọn trong một ô ma trận).');
+    const q0=qs[0]||{};
+    const fields={grade:Number(q0.grade)||null,subject_name:q0.subject_name||'Tin học',lesson_code:String(q0.lesson_code||'').trim(),level:LV.find(x=>cellLevel(x)===cellLevel(q0.level))||String(q0.level||''),kind:String(q0.type||'').toUpperCase(),question_ids:qs.map(q=>q.id),name};
+    return {ok:!errors.length,errors,fields};
+  }
+  const fnv=t=>{let h=0x811c9dc5;for(const ch of String(t)){h^=ch.codePointAt(0);h=Math.imul(h,0x01000193)>>>0;}return h.toString(16).padStart(8,'0');};
+  /**
+   * Áp số câu bốc từ nhóm tự gom vào kết quả đề xuất đề cương (cells[].question_ids).
+   * counts: {groupId: k}. Trong ô của nhóm, bốc ngẫu nhiên k câu đã duyệt của nhóm (chưa có trong đề cương),
+   * thay cho cùng số câu khác của ô đó; nếu ô có ít câu hơn tổng các nhóm thì thêm vào.
+   */
+  function applyQuestionGroupCounts(proposal,groups,counts,questions,{seed=''}={}){
+    const out=JSON.parse(JSON.stringify(proposal||{}));
+    const cells=Array.isArray(out.cells)?out.cells:[];
+    const warnings=Array.isArray(out.warnings)?out.warnings:[];
+    const byId=new Map((Array.isArray(questions)?questions:[]).map(q=>[String(q.id),q]));
+    const chosen=new Set(cells.flatMap(c=>c.question_ids||[]).map(String));
+    const sameCell=(c,g)=>kNorm(c.lesson_code)===kNorm(g.lesson_code)&&cellLevel(c.level)===cellLevel(g.level)&&String(c.type||c.kind||'').toUpperCase()===String(g.kind||'').toUpperCase();
+    for(const g of Array.isArray(groups)?groups:[]){
+      const k=Math.max(0,Math.floor(Number(counts?.[g.id])||0));
+      if(!k)continue;
+      const cell=cells.find(c=>sameCell(c,g));
+      if(!cell){warnings.push(`Nhóm "${g.name}" (${g.lesson_code} · ${g.level}) không thuộc ô nào của ma trận đang dùng; bỏ qua.`);continue;}
+      const pool=(g.question_ids||[]).map(id=>byId.get(String(id))).filter(q=>q&&q.review_status==='approved'&&!chosen.has(String(q.id)))
+        .sort((a,b)=>fnv(seed+':'+g.id+':'+a.id).localeCompare(fnv(seed+':'+g.id+':'+b.id)));
+      const already=(cell.question_ids||[]).filter(id=>(g.question_ids||[]).map(String).includes(String(id))).length;
+      const need=Math.max(0,k-already);
+      const picks=pool.slice(0,need);
+      if(picks.length<need)warnings.push(`Nhóm "${g.name}" chỉ còn ${already+picks.length} câu đã duyệt dùng được, ít hơn ${k} câu đã đặt.`);
+      const groupIds=new Set((g.question_ids||[]).map(String));
+      const fixed=new Set((cell.group_picks||[]).map(String));
+      const ids=(cell.question_ids||[]).map(String);
+      for(const q of picks){
+        const idx=[...ids.keys()].reverse().find(i=>!groupIds.has(ids[i])&&!fixed.has(ids[i]));
+        if(idx!==undefined&&ids.length>=Number(cell.requested||ids.length)){chosen.delete(ids[idx]);ids.splice(idx,1);}
+        ids.push(String(q.id));chosen.add(String(q.id));fixed.add(String(q.id));
+      }
+      cell.question_ids=ids;cell.group_picks=[...fixed];cell.revision_count=ids.length;
+      (cell.groups=cell.groups||[]).push({id:g.id,name:g.name,requested:k,picked:already+picks.length});
+    }
+    out.question_ids=cells.flatMap(c=>c.question_ids||[]);
+    if(typeof out.total==='number'||out.total===undefined)out.total=out.question_ids.length;
+    out.warnings=warnings;
+    return out;
+  }
   // Đề cương đếm theo điểm (quyết định giáo viên 01/12/2026): đề có đúng (10 − abilityPoints) điểm từ đề cương,
   // abilityPoints điểm "năng lực" lấy ngoài đề cương. Chọn tập vị trí năng lực có tổng điểm đúng bằng abilityPoints,
   // ít câu nhất (để số câu từ đề cương vẫn cao), ưu tiên Vận dụng cao → Biết và Tự luận → Trắc nghiệm.
@@ -1940,6 +2001,6 @@ function syncEditedQuestionsFromSheet(sheet,record){
     return codes;
   }
 
-  const api={questionGroups,pickAbilitySlots,matchMatrixLesson,matchMatrixOutcome,reconcileMatrixImport,applyMatrixOutcomeChoices,mxCleanOutcome,ppctIntegrity,outcomeKey,ppctPeriodsOf,outcomeUsage,ppctImportPlan,ppctTietCompare,cellLessonCode,cellLevel,cellEligibility,cellQuestionKey,cellOutcomeMatches,technicalQuestion,matrixRequirementOutcome,matrixAssessmentLessonCodes,ppctLessonSection,formatDateTime,createdAtOf,inAppBrowserName,syncOutcomeIds,normalizeOutcomeIds,questionKeys,questionRelation,RELATION_LABELS,textSimilarity,questionBigrams,VI_STOPWORDS,parsePrerequisite,detectPrerequisiteCycle,requiredRevisionCount,computeRevisionPlan,outcomeIdPrefix,lessonOutcomeIds,assignOutcomeIds,resolveOutcome,suggestOutcomes,kyStepperModel,dossierStatus,permutationAnswerKey,questionQualityWarnings,questionTextBlocks,questionTextHtml,insertQuestionTemplate,levelAfterTypeChange,cognitiveLevels,levelOptions,examDraftKey,cleanExamDraft,saveExamDraft,loadExamDraft,screenGuide,SCREEN_GUIDES,reviewFiltersForCell,nextKttxNumber,convertKttxScoreTo10,examStatusOf,examActions,examEditable,reviewQueue,reviewStatusOf,reviewKeyAction,stepIndex,checklistMissing,reviewProgress,mcExplanations,shortAnswerOf,syncEditedQuestionsFromSheet,scopedUrl,contextGrades,courseLessons,normalize,jsonHeaders,formatStoragePrefix,filterQuestions,blueprintSummary,matrixCellCoverage,cellMatches,distributeCountsByLesson,distributeCounts,sourceTemplateRequired,templateBlocked,revisionIds,escapeHtml,DocFormatter,uiConfirm,uiPrompt,uiMultiPrompt,outcomeFitWarnings};
+  const api={validateQuestionGroup,applyQuestionGroupCounts,questionGroups,pickAbilitySlots,matchMatrixLesson,matchMatrixOutcome,reconcileMatrixImport,applyMatrixOutcomeChoices,mxCleanOutcome,ppctIntegrity,outcomeKey,ppctPeriodsOf,outcomeUsage,ppctImportPlan,ppctTietCompare,cellLessonCode,cellLevel,cellEligibility,cellQuestionKey,cellOutcomeMatches,technicalQuestion,matrixRequirementOutcome,matrixAssessmentLessonCodes,ppctLessonSection,formatDateTime,createdAtOf,inAppBrowserName,syncOutcomeIds,normalizeOutcomeIds,questionKeys,questionRelation,RELATION_LABELS,textSimilarity,questionBigrams,VI_STOPWORDS,parsePrerequisite,detectPrerequisiteCycle,requiredRevisionCount,computeRevisionPlan,outcomeIdPrefix,lessonOutcomeIds,assignOutcomeIds,resolveOutcome,suggestOutcomes,kyStepperModel,dossierStatus,permutationAnswerKey,questionQualityWarnings,questionTextBlocks,questionTextHtml,insertQuestionTemplate,levelAfterTypeChange,cognitiveLevels,levelOptions,examDraftKey,cleanExamDraft,saveExamDraft,loadExamDraft,screenGuide,SCREEN_GUIDES,reviewFiltersForCell,nextKttxNumber,convertKttxScoreTo10,examStatusOf,examActions,examEditable,reviewQueue,reviewStatusOf,reviewKeyAction,stepIndex,checklistMissing,reviewProgress,mcExplanations,shortAnswerOf,syncEditedQuestionsFromSheet,scopedUrl,contextGrades,courseLessons,normalize,jsonHeaders,formatStoragePrefix,filterQuestions,blueprintSummary,matrixCellCoverage,cellMatches,distributeCountsByLesson,distributeCounts,sourceTemplateRequired,templateBlocked,revisionIds,escapeHtml,DocFormatter,uiConfirm,uiPrompt,uiMultiPrompt,outcomeFitWarnings};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else{root.BankCore=api;root.DocFormatter=DocFormatter;root.uiConfirm=uiConfirm;root.uiPrompt=uiPrompt;root.uiMultiPrompt=uiMultiPrompt;}
 })(typeof window!=='undefined'?window:globalThis);

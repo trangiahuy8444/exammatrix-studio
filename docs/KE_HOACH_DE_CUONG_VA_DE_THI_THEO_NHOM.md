@@ -156,4 +156,5 @@ Hai cách có thể vênh nhau. Ví dụ đề 31 câu (28 câu trắc nghiệm 
 
 - Giáo viên chốt mục 6.1: **đếm theo điểm**, phần năng lực cố định 1 điểm, câu lệch YCCĐ ở Khối 8/10 phải được báo để xác nhận.
 - Đã làm: Bước 1 (`core.questionGroups`), Bước 2 (khung "Nhóm câu" ở Ngân hàng, chỉ xem và lọc), Bước 4 (chế độ 9 + 1 ở cả bộ chọn chặt và linh hoạt, kho luật `R-DIEM-DE-CUONG`). Bước 3 dùng bảng số câu theo ô đã có sẵn ở màn hình Đề cương (tổng tối đa, chia theo bài, bốc ngẫu nhiên).
-- Chưa làm: nhóm câu do giáo viên tự gom (lưu `bank.question_groups`), và Bước 5 nghiệm thu.
+- Nhóm câu do giáo viên tự gom: đã làm (lưu `bank.question_groups` trong tài liệu PPCT của khối, bốc theo nhóm khi lập đề cương).
+- Chưa làm: Bước 5 nghiệm thu.

@@ -1143,6 +1143,13 @@ function syncEditedQuestionsFromSheet(sheet,record){
     if(Number.isInteger(idx)&&idx>=0&&idx<outs.length)return {index:idx,id:ids[idx],text:outs[idx],how:'chi_so'};
     return null;
   }
+  function matrixRequirementOutcome(lesson, requirement) {
+    return resolveOutcome(lesson, {
+      id: requirement?.ppct_outcome_id,
+      text: requirement?.text,
+      index: requirement?.ppct_outcome_index
+    });
+  }
   // Gợi ý YCCĐ gần nhất cho câu có YCCĐ lệch chữ (để giáo viên xác nhận một lần).
   function suggestOutcomes(lesson,textValue,limit=3){
     const outs=(Array.isArray(lesson?.outcomes)?lesson.outcomes:[]).map(kText),ids=lessonOutcomeIds(lesson);
@@ -1558,6 +1565,6 @@ function syncEditedQuestionsFromSheet(sheet,record){
     return codes;
   }
 
-  const api={matrixAssessmentLessonCodes,ppctLessonSection,formatDateTime,createdAtOf,inAppBrowserName,syncOutcomeIds,normalizeOutcomeIds,questionKeys,questionRelation,RELATION_LABELS,textSimilarity,questionBigrams,VI_STOPWORDS,parsePrerequisite,detectPrerequisiteCycle,requiredRevisionCount,computeRevisionPlan,outcomeIdPrefix,lessonOutcomeIds,assignOutcomeIds,resolveOutcome,suggestOutcomes,kyStepperModel,dossierStatus,permutationAnswerKey,questionQualityWarnings,questionTextBlocks,questionTextHtml,insertQuestionTemplate,levelAfterTypeChange,cognitiveLevels,levelOptions,examDraftKey,cleanExamDraft,saveExamDraft,loadExamDraft,screenGuide,SCREEN_GUIDES,reviewFiltersForCell,nextKttxNumber,convertKttxScoreTo10,examStatusOf,examActions,examEditable,reviewQueue,reviewStatusOf,reviewKeyAction,stepIndex,checklistMissing,reviewProgress,mcExplanations,shortAnswerOf,syncEditedQuestionsFromSheet,scopedUrl,contextGrades,courseLessons,normalize,jsonHeaders,formatStoragePrefix,filterQuestions,blueprintSummary,matrixCellCoverage,cellMatches,distributeCountsByLesson,distributeCounts,sourceTemplateRequired,templateBlocked,revisionIds,escapeHtml,DocFormatter,uiConfirm,uiPrompt,uiMultiPrompt};
+  const api={matrixRequirementOutcome,matrixAssessmentLessonCodes,ppctLessonSection,formatDateTime,createdAtOf,inAppBrowserName,syncOutcomeIds,normalizeOutcomeIds,questionKeys,questionRelation,RELATION_LABELS,textSimilarity,questionBigrams,VI_STOPWORDS,parsePrerequisite,detectPrerequisiteCycle,requiredRevisionCount,computeRevisionPlan,outcomeIdPrefix,lessonOutcomeIds,assignOutcomeIds,resolveOutcome,suggestOutcomes,kyStepperModel,dossierStatus,permutationAnswerKey,questionQualityWarnings,questionTextBlocks,questionTextHtml,insertQuestionTemplate,levelAfterTypeChange,cognitiveLevels,levelOptions,examDraftKey,cleanExamDraft,saveExamDraft,loadExamDraft,screenGuide,SCREEN_GUIDES,reviewFiltersForCell,nextKttxNumber,convertKttxScoreTo10,examStatusOf,examActions,examEditable,reviewQueue,reviewStatusOf,reviewKeyAction,stepIndex,checklistMissing,reviewProgress,mcExplanations,shortAnswerOf,syncEditedQuestionsFromSheet,scopedUrl,contextGrades,courseLessons,normalize,jsonHeaders,formatStoragePrefix,filterQuestions,blueprintSummary,matrixCellCoverage,cellMatches,distributeCountsByLesson,distributeCounts,sourceTemplateRequired,templateBlocked,revisionIds,escapeHtml,DocFormatter,uiConfirm,uiPrompt,uiMultiPrompt};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else{root.BankCore=api;root.DocFormatter=DocFormatter;root.uiConfirm=uiConfirm;root.uiPrompt=uiPrompt;root.uiMultiPrompt=uiMultiPrompt;}
 })(typeof window!=='undefined'?window:globalThis);

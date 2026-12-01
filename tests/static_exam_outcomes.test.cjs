@@ -33,3 +33,19 @@ test('câu nháp thiếu YCCĐ giữ nguyên và báo rõ YCCĐ của ô, đề 
  assert.equal(mismatch.outcome_mismatches[0].actual,'');
  assert.ok(errors.some(e=>e.code==='revision'));
 });
+
+test('chốt ô có YCCĐ lấy từ ngân hàng theo đúng mã và chữ thay vì gán vào YCCĐ đầu bài',async()=>{
+ const data=fixture(), matrix=data.matrices[0], lesson=data.bank.ppct.lessons[0];
+ lesson.outcomes.push('Phân loại dữ liệu');
+ lesson.outcome_ids=['B1-YC1','B1-YC2'];
+ const req=matrix.requirements[0];
+ req.text=lesson.outcomes[1];
+ req.ppct_outcome_index=null;
+ data.bank.questions.slice(2).forEach(q=>{q.learning_outcome='Cách ghi cũ';q.learning_outcome_id='B1-YC2';});
+ const lock=await api.handle('/api/matrices/lock',{id:matrix.id,expected_revision:matrix.revision,
+  confirmation:{confirmed_by:'Giáo viên mẫu',external_agreement:true}},data,env);
+ assert.equal(lock.response.matrix.requirements[0].ppct_outcome_index,1);
+ const {response:{exam}}=await api.handle('/api/exams/generate',{...payload,flexible:false},lock.data,env);
+ assert.deepEqual(exam.questions.map(q=>q.id).sort(),['Q3','Q4']);
+ assert.equal(exam.verification.legacy.errors.some(e=>e.code==='matrix_cell'),false);
+});

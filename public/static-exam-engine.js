@@ -113,13 +113,13 @@
   // Hai YCCĐ được coi là một khi cùng bài, mức độ và YCCĐ gốc trong PPCT (bảng đặc tả có thể tách mỗi ý thành một mục tiêu riêng).
   // Ô ma trận 2D: chỉ ràng buộc bài × dạng câu × mức độ, nhận MỌI YCCĐ của bài (YCCĐ, năng lực cụ thể có sau khi có đề).
   const anyOutcome = r => obj(r) && r.outcome_mode === 'any';
-  const outcomeLabel = (r,l) => anyOutcome(r) ? '(Mọi YCCĐ của bài)' : list(l?.outcomes)[r?.ppct_outcome_index];
+  const outcomeLabel = (r,l) => anyOutcome(r) ? '(Mọi YCCĐ của bài)' : core.matrixRequirementOutcome(l,r)?.text;
   // YCCĐ của câu so với yêu cầu ma trận: theo mã cố định trước (learning_outcome_id / ppct_outcome_id), rồi đúng chữ, rồi chỉ số cũ.
   const outcomeOk = (q,r,l) => {
     const got=core.resolveOutcome(l,{id:q.learning_outcome_id,text:q.learning_outcome});
     if(!got)return false;
     if(anyOutcome(r))return true;
-    const want=core.resolveOutcome(l,{id:r.ppct_outcome_id,index:r.ppct_outcome_index});
+    const want=core.matrixRequirementOutcome(l,r);
     return !!want&&want.index===got.index;
   };
   // Khóa YCCĐ để so đề với đề cương: mã YCCĐ khi tra được trong PPCT, nếu không thì chữ YCCĐ.
@@ -198,7 +198,7 @@
     for(const r of arrays.requirements){if(!text(r.id)||rs.has(r.id))error('requirement_id','requirements','Mã YCCĐ trống hoặc trùng.');rs.set(r.id,r);const l=lesson(ppct,m,r.lesson_code);
       if(!ls.has(r.lesson_code)||!l)error('lesson','requirements','YCCĐ chưa gắn bài đúng môn, khối.');
       if(anyOutcome(r)){if(!list(l?.outcomes).some(text))error('outcome','requirements','Bài '+r.lesson_code+' chưa có YCCĐ trong PPCT.');}
-      else if(!Number.isInteger(r.ppct_outcome_index)||!text(list(l?.outcomes)[r.ppct_outcome_index]))error('outcome','requirements','Chọn YCCĐ nguồn trong PPCT.');
+      else if(!core.resolveOutcome(l,{id:r.ppct_outcome_id,index:r.ppct_outcome_index}))error('outcome','requirements',`Bài ${r.lesson_code}: chọn YCCĐ nguồn trong PPCT cho “${r.text||r.id}”.`);
       if(!LEVELS.includes(r.level)||!text(r.text))error('requirement','requirements','Nội dung hoặc mức độ YCCĐ không hợp lệ.');
       if(!(ctx.competencies||['NLa','NLb','NLc','NLd','NLe']).includes(r.competency))error('competency','requirements','Thành phần năng lực không hợp lệ.');
     }
@@ -619,7 +619,7 @@
           else if(r&&q.level!==r.level)bad.push(`${label}: câu mức ${q.level}, ô cần mức ${r.level}`);
           else if(r&&l&&!outcomeOk(q,r,l)){
             bad.push(`${label}: YCCĐ của câu không khớp ${anyOutcome(r)?'YCCĐ nào của bài trong PPCT':'YCCĐ của ô'}`);
-            const want=core.resolveOutcome(l,{id:r.ppct_outcome_id,index:r.ppct_outcome_index});
+            const want=core.matrixRequirementOutcome(l,r);
             const got=core.resolveOutcome(l,{id:q.learning_outcome_id,text:q.learning_outcome});
             outcomeMismatches.push({label,lesson_code:r.lesson_code,question_id:q.id,
               expected:anyOutcome(r)?'Một YCCĐ của bài trong PPCT':want?.text||r.text||'',

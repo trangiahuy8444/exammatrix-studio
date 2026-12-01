@@ -726,7 +726,7 @@ Khối: 9
     console.log('PASS matrix UI: tự động chọn câu không trùng (backtracking) và tạo đề ngay gửi đủ tham số');
   }
 
-  // Kiểm tra tự động bật Chế độ linh hoạt Ma trận 2D khi strict_empty_slots > 0 và flexible_empty_slots === 0
+  // Kiểm tra chỉ bật Chế độ linh hoạt Ma trận 2D khi giáo viên chọn
   {
     const els = new Map();
     let reviewCheckboxes = [];
@@ -802,14 +802,17 @@ Khối: 9
     await flexContainer.onclick({ preventDefault: () => {}, target: { dataset: { open: 'MX-FLEX' }, matches: () => false, closest: s => (s === '[data-open]' ? { dataset: { open: 'MX-FLEX' } } : null) } });
     await flexContainer.onclick({ preventDefault: () => {}, target: { dataset: { action: 'use' }, matches: () => false, closest: s => (s === '[data-action]' ? { dataset: { action: 'use' } } : null) } });
 
-    assert.equal(els.get('#mx-flexible-mode')?.checked, true, 'Phải tự bật #mx-flexible-mode khi strict trống nhưng flexible có câu');
+    const flexToggle=els.get('#mx-flexible-mode');
+    assert.equal(flexToggle?.checked,false,'Thiếu câu khớp không tự bật chế độ linh hoạt');
+    flexToggle.checked=true;
+    await flexContainer.onchange({target:flexToggle});
     await flexContainer.onclick({ preventDefault: () => {}, target: { dataset: { action: 'quick-generate-exam' }, matches: () => false, closest: s => (s === '[data-action]' ? { dataset: { action: 'quick-generate-exam' } } : null) } });
 
     const genCall = requests.find(r => r.path === '/api/exams/from-matrix');
     assert.ok(genCall, 'Phải gọi /api/exams/from-matrix ở chế độ linh hoạt');
     assert.equal(genCall.body.flexible, true);
     assert.deepEqual(genCall.body.placements, [{ slot_id: 'S1', question_id: 'QD-1', reviewed_part_ids: ['P1'] }]);
-    console.log('PASS matrix UI: tự động bật Chế độ linh hoạt Ma trận 2D và gửi flexible: true');
+    console.log('PASS matrix UI: bật Chế độ linh hoạt Ma trận 2D theo lựa chọn');
   }
 
   // Kiểm tra downloadMatrixWord luôn xuất đúng nội dung Web khổ Landscape ngay cả khi có FirebaseClient + BankStaticExport
@@ -965,6 +968,8 @@ Khối: 9
   // Kiểm tra Bảng 2 lấy YCCĐ + NL từ Ngân hàng đề & tự động gom/tách
   {
     const prevDoc = global.document;
+    const prevCore = global.BankCore;
+    global.BankCore = require('../public/core.js');
     const stubHost = {
       innerHTML: '',
       querySelector: () => ({ innerHTML: '', textContent: '', hidden: false, value: '', disabled: false, querySelector: () => null, querySelectorAll: () => [] }),
@@ -1046,16 +1051,28 @@ Khối: 9
       const vMerged = ui.buildMatrixView(m);
       assert.deepEqual(vMerged.requirements[0].refs, ['Câu 1', 'Câu 2', 'Câu 3']);
 
+      // Tên YCCĐ cũ vẫn phải theo đúng mã ổn định của câu ngân hàng sau khi PPCT đổi cách ghi.
+      const stored = bankQuestions.find(q => q.competency === 'NLb' && q.grade === 8);
+      const originalText=stored.learning_outcome;
+      stored.learning_outcome='Cách ghi trước khi sửa PPCT';
+      stored.learning_outcome_id='TIN8-B1-YC2';
+      const renamed=ui.bankOutcomesForLesson(m,'B1',{kind:'MC',level:'Biết'}).bankItems.find(item=>item.competency==='NLb');
+      assert.equal(renamed.ppct_outcome_id,'TIN8-B1-YC2');
+      assert.equal(renamed.ppct_outcome_index,1);
+
       // 3) Kiểm tra autoFillSpecFromBank (ngẫu nhiên có kiểm soát từ ngân hàng đề)
       let seq = 0;
       const fillRes = ui.autoFillSpecFromBank(m, { randomFn: () => ((seq++) % 2) * 0.6 });
       assert.equal(fillRes.totalSlots, 3);
       assert.equal(fillRes.fromBankSlots, 3);
       assert.equal(fillRes.missingSlots, 0);
+      assert(m.requirements.some(r=>r.ppct_outcome_id==='TIN8-B1-YC2'));
+      stored.learning_outcome=originalText;
       assert(m.requirements.every(r => r.ppct_outcome_index !== null && !r.outcome_mode), 'Tất cả dòng được điền từ Ngân hàng đề phải ánh xạ chính xác sang PPCT');
       console.log('PASS matrix UI: Bảng 2 lấy YCCĐ + NL từ Ngân hàng đề & tự động gom/tách chính xác');
     } finally {
       global.document = prevDoc;
+      global.BankCore = prevCore;
     }
   }
 })().catch(err => {

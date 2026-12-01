@@ -729,7 +729,7 @@
     const itemMap = new Map();
     lessonQuestions.forEach(q => {
       const cleanOutcome = String(q.learning_outcome || '').replace(/\s*\(Mục tiêu\s+Câu[^)]*\)/gi, '').trim();
-      const matched = resolvePpctOutcomeMatch(m, lessonCode, cleanOutcome, q.ppct_outcome_id);
+      const matched = resolvePpctOutcomeMatch(m, lessonCode, cleanOutcome, q.learning_outcome_id || q.ppct_outcome_id);
       const comp = inferCompetencyFromBankOrPpct(q, pl);
       const itemKey = `${normSpecText(matched.text)}|${comp}`;
       let item = itemMap.get(itemKey);
@@ -1045,7 +1045,7 @@
         slots.forEach((s, i) => {
           const pickedQ = shuffled[i % shuffled.length];
           const cleanOutcome = String(pickedQ.learning_outcome || '').replace(/\s*\(Mục tiêu\s+Câu[^)]*\)/gi, '').trim();
-          const matched = resolvePpctOutcomeMatch(m, lCode, cleanOutcome, pickedQ.ppct_outcome_id);
+          const matched = resolvePpctOutcomeMatch(m, lCode, cleanOutcome, pickedQ.learning_outcome_id || pickedQ.ppct_outcome_id);
           const comp = inferCompetencyFromBankOrPpct(pickedQ, pl);
           slotSelections.set(s.id, {
             lesson_code: lCode,
@@ -2481,9 +2481,11 @@
         else if(/vận\s*dụng\s*cao|^vdc$/i.test(lv)&&r.level!=='Vận dụng cao'){r.level='Vận dụng cao';changedAny=true;}
         else if(/vận\s*dụng|^vd$/i.test(lv)&&!/cao/i.test(lv)&&r.level!=='Vận dụng'){r.level='Vận dụng';changedAny=true;}
         const pl=lessons(m.grade).find(x=>x.lesson_code===r.lesson_code);
-        const outLen=Array.isArray(pl?.outcomes)&&pl.outcomes.length?pl.outcomes.length:1;
-        if(!Number.isInteger(r.ppct_outcome_index)||r.ppct_outcome_index<0||r.ppct_outcome_index>=outLen){
-          r.ppct_outcome_index=0;
+        if(r.outcome_mode==='any'||['locked','archived'].includes(m.status))return;
+        const outcome=root.BankCore?.matrixRequirementOutcome(pl,r);
+        if(outcome&&(r.ppct_outcome_index!==outcome.index||(r.ppct_outcome_id&&r.ppct_outcome_id!==outcome.id))){
+          r.ppct_outcome_index=outcome.index;
+          r.ppct_outcome_id=outcome.id;
           changedAny=true;
         }
       });
@@ -4201,7 +4203,7 @@
           return;
         }
         const data=await ui.ctx.request('/api/matrices/'+encodeURIComponent(ui.editing.id)+'/candidates');
-        data.flexibleMode=Boolean(data.bank_diagnostics&&data.bank_diagnostics.strict_empty_slots>0&&data.bank_diagnostics.flexible_empty_slots<data.bank_diagnostics.strict_empty_slots);
+        data.flexibleMode=false;
         ui.generation=data;ui.editing=null;ui.dirty=false;render();
       }else if(action==='create-exam-from-matrix'){
         if(!ui.editing)return;
@@ -4231,7 +4233,7 @@
         try{
           ui.editingMatrixBackup=ui.editing;
           const data=await ui.ctx.request('/api/matrices/'+encodeURIComponent(ui.editing.id)+'/candidates');
-          data.flexibleMode=Boolean(data.bank_diagnostics&&data.bank_diagnostics.strict_empty_slots>0&&data.bank_diagnostics.flexible_empty_slots<data.bank_diagnostics.strict_empty_slots);
+          data.flexibleMode=false;
           ui.generation=data;ui.editing=null;ui.dirty=false;render();
           message('Đã nạp khung đề thi từ Ma trận 2D! Thầy/Cô có thể bấm "⚡ Tự động chọn câu & Tạo đề ngay" hoặc chọn câu từng vị trí.');
         }catch(err){
@@ -5019,7 +5021,7 @@ Quy ước:
     const revisions=(ui.ctx.revisions||[]).filter(r=>r.grade===m.grade);
     const strictMatched=Array.isArray(g.slots)?g.slots.filter(s=>(s.candidates||[]).length>0).length:0;
     const flexMatched=Array.isArray(g.flexible_slots)?g.flexible_slots.filter(s=>(s.candidates||[]).length>0).length:strictMatched;
-    const diagBanner=(diag||Array.isArray(g.flexible_slots))?`<div class="callout ${g.flexibleMode?'':'warning'}" style="margin:10px 0 12px;padding:12px 14px;background:${g.flexibleMode?'#eff6ff':'#fffbeb'};border:1px solid ${g.flexibleMode?'#93c5fd':'#fcd34d'};border-radius:8px"><div style="font-size:13px;margin-bottom:6px"><strong>Ngân hàng Khối ${E(m.grade)}:</strong> ${diag?`${diag.total_in_grade} câu (${diag.approved_in_grade} đã duyệt · ${diag.unapproved_in_grade} nháp/chờ duyệt) · `:''}Khớp chặt (YCCĐ nguồn &amp; đã duyệt): <strong>${strictMatched}/${slots.length}</strong> vị trí · Khớp linh hoạt (cùng Bài &amp; Mức độ): <strong>${flexMatched}/${slots.length}</strong> vị trí.</div><label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;font-weight:600;color:#0f172a;cursor:pointer"><input type="checkbox" id="mx-flexible-mode"${g.flexibleMode?' checked':''}><span>Chế độ linh hoạt Ma trận 2D (chấp nhận mọi YCCĐ trong cùng Bài &amp; cả câu Nháp/Chờ duyệt để tạo đề nháp nhanh — ưu tiên câu đã duyệt trước)</span></label></div>`:'';
+    const diagBanner=(diag||Array.isArray(g.flexible_slots))?`<div class="callout ${g.flexibleMode?'':'warning'}" style="margin:10px 0 12px;padding:12px 14px;background:${g.flexibleMode?'#eff6ff':'#fffbeb'};border:1px solid ${g.flexibleMode?'#93c5fd':'#fcd34d'};border-radius:8px"><div style="font-size:13px;margin-bottom:6px"><strong>Ngân hàng Khối ${E(m.grade)}:</strong> ${diag?`${diag.total_in_grade} câu (${diag.approved_in_grade} đã duyệt · ${diag.unapproved_in_grade} nháp/chờ duyệt) · `:''}Khớp chặt (YCCĐ nguồn &amp; đã duyệt): <strong>${strictMatched}/${slots.length}</strong> vị trí · Khớp linh hoạt (cùng Bài &amp; Mức độ): <strong>${flexMatched}/${slots.length}</strong> vị trí.</div><label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;font-weight:600;color:#0f172a;cursor:pointer"><input type="checkbox" id="mx-flexible-mode"${g.flexibleMode?' checked':''}><span>Tạo bản nháp linh hoạt (có thể dùng câu chưa duyệt hoặc lệch YCCĐ khi thiếu câu khớp)</span></label></div>`:'';
     const optLabel=q=>{
       const statusTag=(q.review_status&&q.review_status!=='approved')?(q.review_status==='pending_review'?'[Chờ duyệt] ':q.review_status==='needs_review'?'[Cần sửa] ':'[Nháp] '):'';
       const idPart=/^[A-Z]{1,6}-[0-9a-f-]{12,}$/i.test(String(q.id||''))?'':(q.id+' · ');

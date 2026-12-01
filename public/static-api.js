@@ -124,9 +124,13 @@
      else if(/vận\s*dụng\s*cao|^vdc$/i.test(lv))r.level='Vận dụng cao';
      else if(/vận\s*dụng|^vd$/i.test(lv))r.level='Vận dụng';
      const pl=ppct&&Array.isArray(ppct.lessons)?ppct.lessons.find(x=>Number(x.grade)===Number(m.grade)&&(x.subject_name||'Tin học')===mSubj&&x.lesson_code===r.lesson_code):null;
-     const outLen=Array.isArray(pl?.outcomes)&&pl.outcomes.length?pl.outcomes.length:1;
-     if(r.outcome_mode==='any')r.ppct_outcome_index=null; // ô ma trận 2D: mọi YCCĐ của bài
-     else if(!Number.isInteger(r.ppct_outcome_index)||r.ppct_outcome_index<0||r.ppct_outcome_index>=outLen)r.ppct_outcome_index=0;
+     if(r.outcome_mode==='any'){r.ppct_outcome_index=null;return;}
+     const C=root.BankCore||(typeof require==='function'?require('./core.js'):null);
+     const outcome=C?.matrixRequirementOutcome(pl,r);
+     // Một YCCĐ nguồn duy nhất còn hỗ trợ tệp ma trận cũ chỉ ghi lời mô tả.
+     if(!outcome){r.ppct_outcome_index=pl?.outcomes?.length===1&&pl.outcomes[0]?0:null;return;}
+     if(r.ppct_outcome_index!==outcome.index||r.ppct_outcome_id)r.ppct_outcome_id=outcome.id;
+     r.ppct_outcome_index=outcome.index;
     });
    }
    if(!Array.isArray(m.slots))return m;

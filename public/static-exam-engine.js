@@ -608,7 +608,7 @@
         if(e.matrix_digest!==(matrix.content_sha256||digest(matrix)))add('matrix','Ma trận gắn với đề đã thay đổi sau khi tạo đề.');
         if(matrix.grade!==e.grade)add('matrix','Ma trận khác khối với đề.');
         if(matrix.slots.length!==qs.length)add('matrix',`Ma trận có ${matrix.slots.length} vị trí, đề có ${qs.length} câu.`);
-        const ppctE=evidence.bank.ppct,bad=[];
+        const ppctE=evidence.bank.ppct,bad=[],outcomeMismatches=[];
         for(const s of matrix.slots){
           const q=qs.find(q=>q.slot_id===s.id);const pts=s.parts.reduce((n,p)=>n+Number(p.points),0);
           const label=(PART_LABEL[s.kind]||s.kind)+' câu '+(s.number??'?');
@@ -617,10 +617,17 @@
           const r=list(matrix.requirements).find(r=>r.id===s.parts[0]?.requirement_id),l=r&&lesson(ppctE,matrix,r.lesson_code);
           if(r&&q.lesson_code!==r.lesson_code)bad.push(`${label}: câu thuộc bài ${q.lesson_code}, ô cần bài ${r.lesson_code}`);
           else if(r&&q.level!==r.level)bad.push(`${label}: câu mức ${q.level}, ô cần mức ${r.level}`);
-          else if(r&&l&&!outcomeOk(q,r,l))bad.push(`${label}: YCCĐ của câu không khớp ${anyOutcome(r)?'YCCĐ nào của bài trong PPCT':'YCCĐ của ô'}`);
+          else if(r&&l&&!outcomeOk(q,r,l)){
+            bad.push(`${label}: YCCĐ của câu không khớp ${anyOutcome(r)?'YCCĐ nào của bài trong PPCT':'YCCĐ của ô'}`);
+            const want=core.resolveOutcome(l,{id:r.ppct_outcome_id,index:r.ppct_outcome_index});
+            const got=core.resolveOutcome(l,{id:q.learning_outcome_id,text:q.learning_outcome});
+            outcomeMismatches.push({label,lesson_code:r.lesson_code,question_id:q.id,
+              expected:anyOutcome(r)?'Một YCCĐ của bài trong PPCT':want?.text||r.text||'',
+              actual:got?.text||q.learning_outcome||''});
+          }
           else if(!near(Number(q.points),pts))bad.push(`${label}: câu ${q.points} điểm, ô ${pts} điểm`);
         }
-        if(bad.length)add('matrix_cell','Câu không khớp vị trí ma trận: '+listLabels(bad)+'.',{cells:bad});
+        if(bad.length)add('matrix_cell','Câu không khớp vị trí ma trận: '+listLabels(bad)+'.',{cells:bad,outcome_mismatches:outcomeMismatches});
       }else{const matching=src.slots.map(s=>({...s,candidates:qs.filter(q=>s.candidates.some(c=>fingerprint(c)===fingerprint(q)))}));assign(matching,{});}
     }catch(err){add('matrix',err.message);}
     let rev=null;try{rev=revisionFor(data,{...e,revision_id:e.revision_id});if(!rev)fail('Chưa gắn đề cương; hãy chọn đề cương có sẵn hoặc bấm "Tạo & gắn Đề cương từ đề này" trước khi duyệt.');}catch(err){errors.push({code:'revision',message:err.message});}
@@ -636,5 +643,5 @@
     const actualRevision=revision||work.revisions.find(r=>r.id===p.revision_id);
     return freeze({exams,exams_all:[...clone(list(data.exams)),...exams],revision:clone(actualRevision),revisions:clone(work.revisions),revision_size:actualRevision.questions.length,outside_per_exam:exams[0].question_count-exams[0].revision_match_count,warnings:['Các đề có thể dùng chung câu; không bảo đảm bộ đề không trùng câu.']});
   }
-  return {validateMatrix,shortfall,candidates,plan,generateExam,proposeRevision,generateSet,verifyExam,subjectContext,matrixDigest:digest,jsonDigest:value=>sha256(canonical(value)),fingerprint,contentHash,revisionCoverage,questionMatchKey:matchKey,questionStemKey:stemKey,lmsQuestionPerformance,verifiedQuestionRank};
+  return {validateMatrix,shortfall,candidates,plan,generateExam,proposeRevision,generateSet,verifyExam,subjectContext,matrixDigest:digest,jsonDigest:value=>sha256(canonical(value)),fingerprint,contentHash,revisionCoverage,questionMatchKey:matchKey,questionStemKey:stemKey,matchesMatrixOutcome:outcomeOk,lmsQuestionPerformance,verifiedQuestionRank};
 });

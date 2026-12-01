@@ -2359,6 +2359,16 @@ function buildVerificationReportHtml(record){
  const outsidePts=rc.outside_points??Math.max(0,Math.round(((rc.total_points??10)-(rc.matched_points??0))*100)/100);
  const qItems=rc.question_items||(record.questions||[]).map((q,i)=>({index:i,slot_number:q.slot_number||(i+1),id:q.id,type:q.type,lesson_code:q.lesson_code,level:q.level,points:q.points??(q.type==='MC'?0.25:1),in_revision:Boolean(q.in_revision??true),question:q.question}));
 
+ const matrixError=(v.legacy?.errors||v.errors||[]).find(error=>error.code==='matrix_cell');
+ const outcomeRows=matrixError?.outcome_mismatches||[];
+ const outcomeDetails=outcomeRows.length?`<details class="doc-details" open>
+  <summary>${outcomeRows.length} câu lệch yêu cầu cần đạt (YCCĐ)</summary>
+  <p>Đối chiếu YCCĐ của câu trong Ngân hàng. Nếu câu đo một YCCĐ khác, chọn câu thay thế khớp ô khi tạo lại đề.</p>
+  <div class="table-wrap"><table class="doc-table">
+   <thead><tr><th>Câu / bài</th><th>YCCĐ của ô ma trận</th><th>YCCĐ của câu trong đề</th></tr></thead>
+   <tbody>${outcomeRows.map(row=>`<tr><td>${esc(row.label)} · ${esc(row.lesson_code)}</td><td>${esc(row.expected||'Chưa xác định')}</td><td>${esc(row.actual||'Chưa gắn YCCĐ')}</td></tr>`).join('')}</tbody>
+  </table></div></details>`:'';
+
  const simControlHtml=`<div class="sim-control-card" data-exam-id="${esc(record.id||'')}">`+
   `<h5>⚖️ Điều chỉnh Mức độ tương đồng giữa Đề cương & Đề thi</h5>`+
   `<div class="sim-row">`+
@@ -2387,7 +2397,7 @@ function buildVerificationReportHtml(record){
   `</tbody></table></div></details>`;
 
  return `<div class="doc-sheet"><header class="doc-sheet-head" align="center"><h3>BÁO CÁO ĐỐI CHIẾU & KIỂM ĐỊNH ĐỀ THI THEO MA TRẬN ĐẶC TẢ</h3><p><strong>${esc(record.title||'ĐỀ KIỂM TRA')} · KHỐI ${esc(record.grade)}</strong></p><p>Ma trận đối chiếu: <strong>${esc(v.matrix_title||matrixDisplayName(v,record))}</strong> · Trạng thái ma trận: <strong>${!v.matrix_id?'Không gắn ma trận (phân bố tự thiết lập)':v.matrix_locked?'Đã duyệt & Khóa':'Chưa khóa'}</strong></p></header>`+
- `<div class="callout ${v.passed?'':'warning'}" style="margin-bottom:16px"><strong>Kết luận kiểm định: <span class="badge ${badgeCls}">${v.passed?'ĐẠT YÊU CẦU CHUẨN MA TRẬN':'CHƯA ĐẠT YÊU CẦU'}</span></strong><br>${esc(v.summary||'')}</div>`+
+ `<div class="callout ${v.passed?'':'warning'}" style="margin-bottom:16px"><strong>Kết luận kiểm định: <span class="badge ${badgeCls}">${v.passed?'ĐẠT YÊU CẦU CHUẨN MA TRẬN':'CHƯA ĐẠT YÊU CẦU'}</span></strong><br>${esc(v.summary||'')}</div>`+outcomeDetails+
  `<section class="doc-section"><h4>1. Đối chiếu Cấu trúc Dạng thức Câu hỏi & Tổng điểm</h4><div class="table-wrap"><table class="doc-table"><thead><tr><th align="center">Dạng câu hỏi</th><th align="center">Số câu / lệnh hỏi theo Ma trận</th><th align="center">Số câu / lệnh hỏi trong Đề thi</th><th align="center">Điểm Ma trận</th><th align="center">Điểm Đề thi</th><th align="center">Kết quả</th></tr></thead><tbody>${(v.type_checks||[]).map(tc=>`<tr><td><strong>${esc(tc.label)}</strong></td><td align="center">${tc.expected_items}</td><td align="center">${tc.actual_items}${tc.actual_questions&&tc.actual_questions!==tc.actual_items?` (${tc.actual_questions} câu lớn)`:''}</td><td align="center">${fmtPts(tc.expected_points)} điểm</td><td align="center"><strong>${fmtPts(tc.actual_points)} điểm</strong></td><td align="center"><span class="badge ${tc.matched?'approved':'draft'}">${tc.matched?'Khớp 100%':'Lệch'}</span></td></tr>`).join('')}<tr><td><strong>TỔNG CỘNG TOÀN ĐỀ</strong></td><td align="center" colspan="2"><strong>${v.total_questions} câu hỏi chính thức</strong></td><td align="center"><strong>${fmtPts(v.expected_points)} điểm</strong></td><td align="center"><strong>${fmtPts(v.total_points)} điểm</strong></td><td align="center"><span class="badge ${v.points_matched?'approved':'draft'}">${v.points_matched?'Đủ 10,0 điểm':'Lệch điểm'}</span></td></tr></tbody></table></div></section>`+
  `<section class="doc-section"><h4>2. Đối chiếu Mức độ Nhận thức (Biết · Hiểu · Vận dụng · Vận dụng cao)</h4><div class="table-wrap"><table class="doc-table"><thead><tr><th align="center">Mức độ nhận thức</th><th align="center">Số lệnh hỏi (Ma trận)</th><th align="center">Số lệnh hỏi (Đề thi)</th><th align="center">Điểm số (Ma trận)</th><th align="center">Điểm số (Đề thi)</th><th align="center">Đánh giá</th></tr></thead><tbody>${(v.level_checks||[]).map(lc=>`<tr><td align="center"><strong>${esc(lc.level)}</strong></td><td align="center">${lc.expected_items}</td><td align="center">${lc.actual_items}</td><td align="center">${fmtPts(lc.expected_points)} điểm</td><td align="center"><strong>${fmtPts(lc.actual_points)} điểm</strong></td><td align="center"><span class="badge ${lc.matched?'approved':'draft'}">${lc.matched?'Đúng tỉ lệ':'Cần kiểm tra'}</span></td></tr>`).join('')}</tbody></table></div></section>`+
  `<section class="doc-section"><h4>3. Kiểm tra Vị trí Bài học của Câu hỏi Tự luận (ES)</h4><div class="table-wrap"><table class="doc-table"><thead><tr><th align="center">Câu tự luận</th><th align="center">Mã bài</th><th>Tên bài học trong chương trình</th><th align="center">Điểm số</th><th align="center">Đối chiếu Đặc tả</th></tr></thead><tbody>${(v.es_checks||[]).map(ec=>`<tr><td align="center"><strong>${esc(ec.slot)}</strong></td><td align="center">${esc(ec.lesson_code)}</td><td>${esc(ec.lesson_name)}</td><td align="center">${fmtPts(ec.points)} điểm</td><td align="center"><span class="badge ${ec.matched?'approved':'draft'}">${ec.matched?'Đúng bài quy định':'Sai bài'}</span></td></tr>`).join('')}</tbody></table></div></section>`+
@@ -4434,7 +4444,7 @@ function revisionMatrixPanel(g,qs){
  const flexSwitchHtml=`<div class="exam-flex-switch${flex?' is-on':''}" style="margin:10px 0">`+
   `<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-weight:600;color:var(--navy)">`+
    `<input type="checkbox" id="rev-flexible-mode"${flex?' checked':''} style="margin-top:3px">`+
-   `<span>⚡ Chế độ linh hoạt (dùng cả câu Nháp / Chờ duyệt và khớp theo Bài + Dạng + Mức độ, bỏ qua sai khác câu chữ YCCĐ)</span>`+
+   `<span>Tạo bản nháp linh hoạt (có thể dùng câu chưa duyệt hoặc lệch YCCĐ khi thiếu câu khớp)</span>`+
   `</label>`+
   (strictShort&&gradeQs.length>0?`<p class="small muted" style="margin:6px 0 0 25px">Ngân hàng Khối ${g} hiện có <strong>${gradeQs.length} câu</strong> (${approvedGradeQs} câu đã duyệt). ${flex?'Đã tự bật chế độ linh hoạt để chọn số câu đề cương từ toàn bộ ngân hàng khối.':'Đang tắt: chỉ lấy câu đã duyệt khớp 100% YCCĐ.'}</p>`:'')+
  `</div>`;
@@ -6159,9 +6169,6 @@ function renderExams(){
  const unapprovedGradeQs=gradeQs.length-approvedGradeQs;
  const strictCellCount=r=>questions().filter(q=>q&&q.review_status==='approved'&&Number(q.grade)===Number(d.grade)&&q.lesson_code===r.lesson_code&&q.type===r.type&&q.level===r.level).length;
  const strictShort=d.matrix_id?Boolean(plan?.data?.cells?.some(c=>c.available<c.need)):rows.some(r=>strictCellCount(r)<Number(r.count||0));
- if(!d.flexible_mode_user_set){
-  d.flexible_mode=Boolean(strictShort&&gradeQs.length>0);
- }
  let totalNeed=0,readyCount=0;const missingItems=[];
  if(d.matrix_id){
   (plan?.data?.cells||[]).forEach(c=>{
@@ -6186,7 +6193,7 @@ function renderExams(){
   :plan?.error
    ?`<div class="exam-readiness is-warn"><div class="exam-readiness-top"><strong>⚠️ Không đọc được ma trận</strong></div><p class="small muted" style="margin:6px 0 0">${esc(plan.error)}</p></div>`
    :`<div class="exam-readiness ${isReady?'is-ready':'is-warn'}">`+
-     `<div class="exam-readiness-top"><strong>${isReady?`✅ Ngân hàng đã đủ ${readyCount}/${totalNeed} câu hỏi để tạo đề`:`⚠️ Đang đáp ứng ${readyCount}/${totalNeed} câu hỏi (${missingItems.length} ô còn thiếu)`}</strong><span class="exam-readiness-pct">${pct}%</span></div>`+
+     `<div class="exam-readiness-top"><strong>${isReady?`✅ Ngân hàng đã đủ ${readyCount}/${totalNeed} câu hỏi để ${d.flexible_mode?'tạo bản nháp linh hoạt':'tạo đề theo ma trận'}`:`⚠️ Đang đáp ứng ${readyCount}/${totalNeed} câu hỏi (${missingItems.length} ô còn thiếu)`}</strong><span class="exam-readiness-pct">${pct}%</span></div>`+
      `<div class="exam-readiness-bar"><div class="exam-readiness-fill" style="width:${pct}%"></div></div>`+
      `<p class="small muted" style="margin:0">Ngân hàng Khối ${esc(d.grade)} hiện có <strong>${gradeQs.length} câu</strong> (${approvedGradeQs} đã duyệt · ${unapprovedGradeQs} Nháp/Chờ duyệt).</p>`+
      (missingItems.length?`<p class="small" style="margin:6px 0 0;color:#9a3412">Còn thiếu: ${esc(missingItems.slice(0,5).join('; '))}${missingItems.length>5?` và ${missingItems.length-5} mục khác`:''}.</p>`:'')+
@@ -6196,7 +6203,7 @@ function renderExams(){
    `<input type="checkbox" id="exam-flexible-mode"${d.flexible_mode?' checked':''} style="margin-top:3px">`+
    `<span>⚡ Chế độ linh hoạt (dùng cả câu Nháp / Chờ duyệt và khớp theo Bài + Dạng + Mức độ, bỏ qua sai khác câu chữ YCCĐ)</span>`+
   `</label>`+
-  (strictShort&&gradeQs.length>0?`<p class="small muted" style="margin:6px 0 0 25px">${d.flexible_mode?'Hệ thống đã tự bật chế độ linh hoạt vì ngân hàng chưa đủ câu đã duyệt khớp 100% câu chữ YCCĐ nghiêm ngặt.':'Đang tắt chế độ linh hoạt: chỉ dùng câu đã duyệt khớp 100% YCCĐ.'}</p>`:'')+
+  (strictShort&&gradeQs.length>0?`<p class="small muted" style="margin:6px 0 0 25px">${d.flexible_mode?'Hãy mở Kiểm định để rà từng ô trước khi gửi duyệt.':'Đang thiếu câu đã duyệt khớp YCCĐ. Bổ sung câu theo các ô còn thiếu hoặc chọn tạo bản nháp linh hoạt.'}</p>`:'')+
  `</div>`;
  const subTab=store.examSubTab||'create';
  const createMode=d.create_mode||'single';
@@ -6550,7 +6557,7 @@ function bindExamSetCard(){if(!$('#exam-set-card'))return;const d=examSetDefault
  if($('#generate-set'))$('#generate-set').disabled=store.busy||Boolean(p.length);
  if($('#set-warning')){$('#set-warning').hidden=!p.length;$('#set-warning').textContent=p.join('\n');}
  if($('#generate-set'))$('#generate-set').onclick=generateExamSet;}
-async function generateExamSet(){readExamInputs();const d=examSetDefaults(),p=examSetProblems();if(p.length){notify(p.join('\n'),true);return;}const name=d.title.trim()||`${periodNames[d.exam_type]} · ${subject()} ${d.grade}`,cells=setPlan().data.cells;const simPct=Math.max(0,Math.min(100,Math.round(Number(d.similarity_percent??90))));const payload={title:name,grade:Number(d.grade),exam_type:d.exam_type,duration:Number(d.duration),...examSourcePayload(),seed:d.seed,exam_count:Number(d.set_count),scope_week:currentScopeWeek(),similarity_percent:simPct,similarity_mode:d.similarity_mode||'exact',prefer_verified:Boolean(d.prefer_verified),flexible:Boolean(d.flexible_mode||simPct<90),...(d.set_rev==='auto'?{revision_counts:setCounts(cells)}:{revision_id:d.set_rev})};
+async function generateExamSet(){readExamInputs();const d=examSetDefaults(),p=examSetProblems();if(p.length){notify(p.join('\n'),true);return;}const name=d.title.trim()||`${periodNames[d.exam_type]} · ${subject()} ${d.grade}`,cells=setPlan().data.cells;const simPct=Math.max(0,Math.min(100,Math.round(Number(d.similarity_percent??90))));const payload={title:name,grade:Number(d.grade),exam_type:d.exam_type,duration:Number(d.duration),...examSourcePayload(),seed:d.seed,exam_count:Number(d.set_count),scope_week:currentScopeWeek(),similarity_percent:simPct,similarity_mode:d.similarity_mode||'exact',prefer_verified:Boolean(d.prefer_verified),flexible:Boolean(d.flexible_mode),...(d.set_rev==='auto'?{revision_counts:setCounts(cells)}:{revision_id:d.set_rev})};
  await mutate('/api/exams/generate-set',payload,res=>{store.exams=res.exams_all||store.exams;store.revisions=res.revisions||store.revisions;store.activeExamViewId=res.exams?.[0]?.id;store.examSubTab='saved';renderExams();notify(`Đã tạo ${res.exams.length} đề${d.set_rev==='auto'?` và đề cương "${res.revision.title}" (${res.revision_size} câu)`:''}. Mỗi đề để ${res.outside_per_exam} câu ngoài đề cương.`+(res.warnings?.length?'\nLưu ý: '+res.warnings.join(' '):''),Boolean(res.warnings?.length));});}
 function matrixRow(r,i,locked){const d=store.examDraft;const key=`data-row="${i}"`,disabled=locked?' disabled':'';const count=d.flexible_mode?flexCountForCell(d.grade,r.lesson_code,r.type,r.level):questions().filter(q=>q.grade===Number(d.grade)&&q.lesson_code===r.lesson_code&&q.type===r.type&&q.level===r.level&&q.review_status==='approved').length;const optsList=instructionalLessons(d.grade,undefined,{includeElective:d.exam_type==='TX'});const shownOpts=r.lesson_code&&!optsList.some(l=>l.lesson_code===r.lesson_code)?[...optsList,...lessons(d.grade).filter(l=>l.lesson_code===r.lesson_code)]:optsList;const allowedTypes=Number(d.grade)>=10?['MC','SHORT','ES']:['MC','ES'];const typeOpts=allowedTypes.includes(r.type)?allowedTypes:[...allowedTypes,r.type];return `<tr><td><select aria-label="Bài học dòng ${i+1}" ${key} data-key="lesson_code"${disabled}>${shownOpts.map(l=>opt(l.lesson_code,lessonOptionLabel(l),l.lesson_code===r.lesson_code)).join('')}</select></td><td><select aria-label="Dạng câu dòng ${i+1}" ${key} data-key="type"${disabled}>${typeOpts.map(v=>opt(v,examTypeLabel(v),v===r.type)).join('')}</select></td><td><select aria-label="Mức độ dòng ${i+1}" ${key} data-key="level"${disabled}>${C.levelOptions(r.level)}</select></td><td><input aria-label="Số câu dòng ${i+1}" ${key} data-key="count" type="number" min="1" step="1" value="${esc(r.count)}"${disabled}></td><td><input aria-label="Điểm mỗi câu dòng ${i+1}" ${key} data-key="points_per_question" type="number" min="0.01" step="0.01" value="${esc(r.points_per_question)}"${disabled}></td><td><span class="badge${count<r.count?' draft':(d.flexible_mode?' approved':'')}">${count} câu</span></td>${!locked?`<td><button type="button" class="quiet danger" data-remove-row="${i}" aria-label="Bỏ dòng ${i+1}">Bỏ</button></td>`:''}</tr>`;}
 function readExamInputs(){const d=store.examDraft;if(!$('#exam-title'))return;d.title=$('#exam-title').value;d.duration=Number($('#exam-duration').value);d.seed=$('#exam-seed').value;d.revision_id=$('#exam-revision').value;if($('#exam-sim-pct-num'))d.similarity_percent=Number($('#exam-sim-pct-num').value);if($('#exam-sim-mode'))d.similarity_mode=$('#exam-sim-mode').value;}
@@ -6562,7 +6569,7 @@ async function generateExam(event){
  if(p.length){notify(p.join('\n'),true);return;}
  const hasRev=Boolean(d.revision_id);
  const simPct=hasRev?Math.max(0,Math.min(100,Math.round(Number(d.similarity_percent??90)))):90;
- const payload={title:d.title.trim(),grade:Number(d.grade),exam_type:d.exam_type,duration:Number(d.duration),...examSourcePayload(),revision_id:d.revision_id||null,seed:d.seed,similarity_percent:simPct,similarity_mode:hasRev?(d.similarity_mode||'exact'):'min',scope_week:currentScopeWeek(),prefer_verified:Boolean(d.prefer_verified),flexible:Boolean(d.flexible_mode||(hasRev&&simPct<90))};
+ const payload={title:d.title.trim(),grade:Number(d.grade),exam_type:d.exam_type,duration:Number(d.duration),...examSourcePayload(),revision_id:d.revision_id||null,seed:d.seed,similarity_percent:simPct,similarity_mode:hasRev?(d.similarity_mode||'exact'):'min',scope_week:currentScopeWeek(),prefer_verified:Boolean(d.prefer_verified),flexible:Boolean(d.flexible_mode)};
  if(!payload.title){notify('Nhập tên đề kiểm tra trước khi tạo.',true);return;}
  const genBtn=$('#generate-exam'),origTxt=genBtn?.textContent;
  if(genBtn){genBtn.disabled=true;genBtn.textContent='⏳ Đang tạo đề…';}
@@ -6570,7 +6577,7 @@ async function generateExam(event){
   await mutate('/api/exams/generate',payload,result=>{
    store.exams=Array.isArray(result.exams)?result.exams:[...store.exams.filter(x=>x.id!==result.exam.id),result.exam];
    store.activeExamViewId=result.exam.id;store.examSubTab='saved';renderExams();
-   const msg=result.exam?.flexible_draft?'Đã tạo đề kiểm tra nháp (Chế độ linh hoạt). Thầy/Cô có thể xem, xuất Word/PDF ngay hoặc duyệt câu hỏi trước khi khóa đề.':(result.exam.revision_id?'Đã tạo và lưu đề kiểm tra. Chọn bản học sinh hoặc bản giáo viên bên dưới để xuất.':'Đã tạo đề theo ma trận (chưa gắn đề cương). Mở Kiểm định để gắn đề cương trước khi gửi duyệt.');
+   const msg=result.exam?.flexible_draft?'Đã tạo bản nháp linh hoạt. Mở Kiểm định để rà YCCĐ của từng ô và đề cương trước khi gửi duyệt.':(result.exam.revision_id?'Đã tạo và lưu đề kiểm tra. Chọn bản học sinh hoặc bản giáo viên bên dưới để xuất.':'Đã tạo đề theo ma trận (chưa gắn đề cương). Mở Kiểm định để gắn đề cương trước khi gửi duyệt.');
    notify(msg);
   });
  }finally{

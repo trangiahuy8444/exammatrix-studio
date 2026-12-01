@@ -1,0 +1,35 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const api=require('../public/static-api.js');
+const engine=require('../public/static-exam-engine.js');
+const workflow=require('../public/static-exam-workflow.js');
+const {fixture}=require('./static_api.test.cjs');
+const env={engine,workflow};
+const payload={grade:9,exam_type:'GK1',matrix_id:'M1',title:'Đề lớp 9',flexible:true,seed:'yccd-9'};
+
+test('đề linh hoạt vẫn chọn các câu khớp YCCĐ khi đề cương chỉ có câu lệch',async()=>{
+ const data=fixture();
+ data.matrices[0].status='locked';
+ data.bank.ppct.lessons[0].outcomes.push('Phân loại dữ liệu');
+ const [q1,q2]=data.bank.questions;
+ q1.learning_outcome=q2.learning_outcome='Phân loại dữ liệu';
+ data.revisions=[{id:'R1',grade:9,subject_name:'Tin học',title:'Đề cương',questions:[q1,q2]}];
+ const {response:{exam}}=await api.handle('/api/exams/generate',{...payload,revision_id:'R1',similarity_percent:100},data,env);
+ assert.deepEqual(exam.questions.map(q=>q.id).sort(),['Q3','Q4']);
+ assert.equal(exam.verification.legacy.errors.some(e=>e.code==='matrix_cell'),false);
+ assert.equal(exam.verification.legacy.errors.some(e=>e.code==='revision_criterion'),true);
+});
+
+test('câu nháp thiếu YCCĐ giữ nguyên và báo rõ YCCĐ của ô, đề cương là lỗi riêng',async()=>{
+ const data=fixture();
+ data.matrices[0].status='locked';
+ data.bank.questions=data.bank.questions.slice(0,2).map(q=>({...q,learning_outcome:'',review_status:'draft'}));
+ const {response:{exam}}=await api.handle('/api/exams/generate',payload,data,env);
+ assert.equal(exam.questions.every(q=>!q.learning_outcome),true);
+ const errors=exam.verification.legacy.errors;
+ const mismatch=errors.find(e=>e.code==='matrix_cell');
+ assert.equal(mismatch.outcome_mismatches.length,2);
+ assert.equal(mismatch.outcome_mismatches[0].expected,'Nhận biết dữ liệu');
+ assert.equal(mismatch.outcome_mismatches[0].actual,'');
+ assert.ok(errors.some(e=>e.code==='revision'));
+});

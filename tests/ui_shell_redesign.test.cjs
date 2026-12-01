@@ -36,14 +36,14 @@ test('index.html preserves required shell, header, toast, and sidebar IDs', () =
   assert(indexHtml.includes('./styles.css?v=20261130'));
   assert(indexHtml.includes('./core.js?v=20261201-mx2'));
   assert(indexHtml.includes('./competency-catalog-ui.js?v=20261127c'));
-  assert(indexHtml.includes('./static-api.js?v=20261130-p3'));
+  assert(indexHtml.includes('./static-api.js?v=20261201-yccd'));
   assert(indexHtml.includes('./matrices.css?v=20261127b'));
   assert(indexHtml.includes('./assessment-plan-model.js?v=20261127c'));
   assert(indexHtml.includes('./matrices.js?v=20261201-mx2'));
   assert(indexHtml.includes('./firebase-bridge.js?v=20261130-lms'));
   assert(indexHtml.includes('./static-lms-analytics.js?v=20261130-p3'));
   assert(indexHtml.includes('./static-lms-report.js?v=20261130-p3'));
-  assert(indexHtml.includes('./app.js?v=20261201-mx'));
+  assert(indexHtml.includes('./app.js?v=20261201-yccd'));
   assert(indexHtml.includes('./static-paper-scan.js?v=20261130-p4'));
   assert(indexHtml.includes('./static-classroom.js?v=20261130-p4'));
   assert(indexHtml.includes('./knowledge-ui.js?v=20261126c'));
@@ -80,7 +80,8 @@ test('app.js notify uses auto-dismiss top-layer floating toast without scrollInt
   assert(appJs.includes("store.activeRevisionViewId=null;store.revCoverageExamId=null;"), 'setActiveGrade must clear cross-grade activeRevisionViewId');
   assert(appJs.includes('async function createRevisionFromExam(') && appJs.includes('data-create-rev-from-exam'), 'app.js must provide createRevisionFromExam two-way workflow button');
   assert(appJs.includes("const showSimBox=createMode==='set'||Boolean(d.revision_id);") && appJs.includes('id="exam-no-rev-note"'), 'app.js must hide 90% similarity box when generating a single exam without revision');
-  assert(appJs.includes('flexible:Boolean(d.flexible_mode||(hasRev&&simPct<90))'), 'app.js generateExam must not force flexible mode for simPct<90 when no revision is attached');
+  assert(appJs.includes('flexible:Boolean(d.flexible_mode)'), 'Chế độ linh hoạt chỉ dùng khi được chọn');
+  assert(!appJs.includes('d.flexible_mode=Boolean(strictShort'), 'Thiếu nguồn không tự bật chế độ linh hoạt');
   assert(appJs.includes('C.formatDateTime') && appJs.includes('C.createdAtOf'), 'app.js must use BankCore formatDateTime and createdAtOf across views');
   assert(stylesCss.includes('.rev-vis-cell') && stylesCss.includes('.rev-vis-compare'));
   assert(stylesCss.includes('.meta-time'), 'styles.css must define .meta-time');

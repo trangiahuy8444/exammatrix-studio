@@ -161,7 +161,6 @@
    return t==='ES'||t==='YN';
   };
   const buildFlexibleSlots=(matrix,bankQuestions,ppctData)=>{
-   const coreLib=root.BankCore||(typeof require==='function'?require('./core.js'):null);
    const mSubj=normSubj(matrix.subject_name||subject);
    return clone({
     matrix,
@@ -180,26 +179,10 @@
      }
      const reqOutcomeEntries=reqs.map(r=>{
       const les=(ppctData?.lessons||[]).find(l=>Number(l.grade)===Number(matrix.grade)&&normSubj(l.subject_name)===mSubj&&normLesson(l.lesson_code)===normLesson(r.lesson_code));
-      if(r.outcome_mode==='any')return {r,les,any:true,want:null,out:''};
-      const want=(les&&coreLib&&typeof coreLib.resolveOutcome==='function')?coreLib.resolveOutcome(les,{id:r.ppct_outcome_id,index:r.ppct_outcome_index}):null;
-      const out=want?.text||(les&&Array.isArray(les.outcomes)&&r.ppct_outcome_index!=null?les.outcomes[r.ppct_outcome_index]:'')||r.text||'';
-      return {r,les,any:false,want,out};
+      return {r,les};
      });
-     const isExactOutcome=q=>{
-      if(!reqOutcomeEntries.length)return false;
-      return reqOutcomeEntries.every(entry=>{
-       if(normLesson(q.lesson_code)!==normLesson(entry.r.lesson_code))return false;
-       if(entry.les&&coreLib&&typeof coreLib.resolveOutcome==='function'){
-        const got=coreLib.resolveOutcome(entry.les,{id:q.learning_outcome_id,text:q.learning_outcome});
-        if(entry.any)return Boolean(got);
-        if(entry.want&&got)return entry.want.index===got.index;
-       }
-       const qOut=normText(q.learning_outcome);
-       if(!qOut)return false;
-       if(entry.any)return (entry.les?.outcomes||[]).some(o=>normText(o)===qOut);
-       return normText(entry.out)===qOut;
-      });
-     };
+     const isExactOutcome=q=>reqOutcomeEntries.length===parts.length&&parts.length>0&&reqOutcomeEntries.every(({r,les})=>
+      les&&normLesson(q.lesson_code)===normLesson(r.lesson_code)&&engine.matchesMatrixOutcome(q,r,les));
      const exactSet=new Set(matches.filter(isExactOutcome).map(q=>q.id));
      const rankOf=q=>(exactSet.has(q.id)?2:0)+(q.review_status==='approved'?1:0);
      const sorted=matches.slice().sort((a,b)=>rankOf(b)-rankOf(a));
@@ -275,43 +258,52 @@
     }
    }
    const ordered=flexSlots.map((entry,idx)=>{
-    const exactSet=Array.isArray(entry.exact_outcome_ids)&&entry.exact_outcome_ids.length?new Set(entry.exact_outcome_ids):null;
+    const exactSet=Array.isArray(entry.exact_outcome_ids)?new Set(entry.exact_outcome_ids):null;
     const isExactOc=exactSet?(q=>exactSet.has(q.id)?1:0):(()=>0);
     const pool=[...(entry.candidates||[])].sort((a,b)=>{
      const revCmp=outsideIdxSet.has(idx)?(inRev(a)-inRev(b)):(inRev(b)-inRev(a));
      const ocCmp=isExactOc(b)-isExactOc(a);
-     return revCmp||ocCmp||(isApp(b)-isApp(a))||(rank(b)-rank(a))||seedKey(a).localeCompare(seedKey(b));
+     return ocCmp||revCmp||(isApp(b)-isApp(a))||(rank(b)-rank(a))||seedKey(a).localeCompare(seedKey(b));
     });
-    const exactCount=exactSet?pool.filter(q=>exactSet.has(q.id)).length:pool.length;
+    const exactPool=exactSet?pool.filter(q=>exactSet.has(q.id)):pool;
     return {
      idx,
      slot:entry.slot,
      requirements:entry.requirements||[],
      cell:entry.cell||null,
-     exactCount,
+     exactPool,
      pool
     };
-   }).sort((a,b)=>(Math.min(a.pool.length,a.exactCount>0?a.exactCount:a.pool.length)-Math.min(b.pool.length,b.exactCount>0?b.exactCount:b.pool.length))||a.pool.length-b.pool.length||a.idx-b.idx);
-   const usedIds=new Set(),usedTexts=new Set(),chosen=new Array(flexSlots.length);
-   let attempts=0;
-   function backtrack(pos){
-    if(pos>=ordered.length)return true;
-    if(++attempts>100000)return false;
-    const item=ordered[pos];
-    for(const q of item.pool){
-     const qt=normText(q.question);
-     if(usedIds.has(q.id)||(qt&&usedTexts.has(qt)))continue;
-     usedIds.add(q.id);
-     if(qt)usedTexts.add(qt);
-     chosen[item.idx]=q;
-     if(backtrack(pos+1))return true;
-     usedIds.delete(q.id);
-     if(qt)usedTexts.delete(qt);
-     chosen[item.idx]=undefined;
+   });
+   const byScarcity=(a,b)=>a.pool.length-b.pool.length||a.idx-b.idx;
+   function search(items){
+    if(items.some(item=>!item.pool.length))return null;
+    const usedIds=new Set(),usedTexts=new Set(),chosen=new Array(items.length);
+    let attempts=0;
+    function backtrack(pos){
+     if(pos===items.length)return true;
+     if(++attempts>100000)return false;
+     const item=items[pos];
+     for(const q of item.pool){
+      const qt=normText(q.question);
+      if(usedIds.has(q.id)||(qt&&usedTexts.has(qt)))continue;
+      usedIds.add(q.id);
+      if(qt)usedTexts.add(qt);
+      chosen[item.idx]=q;
+      if(backtrack(pos+1))return true;
+      usedIds.delete(q.id);
+      if(qt)usedTexts.delete(qt);
+     }
+     return false;
     }
-    return false;
+    return backtrack(0)?chosen:null;
    }
-   if(ordered.every(item=>item.pool.length>0)&&backtrack(0))return chosen;
+   // Tìm cách xếp trọn đề đúng YCCĐ trước, kể cả khi phải đổi câu thuộc đề cương.
+   const exact=search(ordered.map(item=>({...item,pool:item.exactPool})).sort(byScarcity));
+   if(exact)return exact;
+   ordered.sort((a,b)=>(a.exactPool.length||a.pool.length)-(b.exactPool.length||b.pool.length)||byScarcity(a,b));
+   const flexible=search(ordered);
+   if(flexible)return flexible;
    const gIds=new Set(),gTexts=new Set(),gAssigned=new Array(flexSlots.length);
    for(const item of ordered){
     const found=item.pool.find(q=>{const qt=normText(q.question);return !gIds.has(q.id)&&!(qt&&gTexts.has(qt));});
@@ -1264,16 +1256,12 @@
     totalPts+=slotPts;
     const firstPart=s.parts&&s.parts[0];
     const req=targetMatrix&&firstPart?(targetMatrix.requirements||[]).find(r=>r.id===firstPart.requirement_id):null;
-    const ppctLes=req?(ppct.lessons||[]).find(l=>Number(l.grade)===mGrade&&normSubj(l.subject_name)===normSubj(mSubj)&&normLesson(l.lesson_code)===normLesson(req.lesson_code)):null;
-    const ppctOutcome=(req&&req.outcome_mode!=='any'&&ppctLes&&Array.isArray(ppctLes.outcomes)&&req.ppct_outcome_index!=null)?ppctLes.outcomes[req.ppct_outcome_index]:'';
-    const fallbackOutcome=ppctOutcome||req?.text||(entry.cell?.outcomes?.[0]||'');
     return {
      ...clone(cand),
      points:slotPts,
      slot_id:s.id,
      slot_number:s.number,
      reviewed_part_ids:reviewedPartsMap?clone(reviewedPartsMap.get(s.id)||[]):[],
-     learning_outcome:(cand.learning_outcome&&String(cand.learning_outcome).trim())?cand.learning_outcome:fallbackOutcome,
      competency:cand.competency||req?.competency||'',
      level:normLevel(cand.level)||req?.level||entry.cell?.level||''
     };
@@ -1281,7 +1269,7 @@
    const revHashes=new Set((rev?.questions||[]).map(rq=>rq.content_hash).filter(Boolean));
    const revMatched=rev?selectedQuestions.filter(q=>revHashes.has(q.content_hash)||rev.questions.some(rq=>rq.id===q.id||normText(rq.question)===normText(q.question))).length:null;
    const note=targetMatrix
-    ?'Bản nháp tạo từ Ma trận 2D (Chế độ linh hoạt). Cần duyệt các câu hỏi Nháp/Chờ duyệt và gắn đề cương trước khi khóa/phát hành.'
+    ?'Bản nháp tạo từ Ma trận 2D (Chế độ linh hoạt). Cần kiểm tra YCCĐ của từng ô, duyệt các câu hỏi Nháp/Chờ duyệt và đối chiếu đề cương trước khi khóa/phát hành.'
     :'Bản nháp tạo theo phân bố linh hoạt. Cần duyệt câu hỏi Nháp/Chờ duyệt và chọn ma trận đã khóa/đề cương trước khi khóa/phát hành.';
    const exam={
     id:id('EXAM'),

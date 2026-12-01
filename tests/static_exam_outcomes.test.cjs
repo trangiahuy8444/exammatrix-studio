@@ -20,10 +20,10 @@ test('đề linh hoạt vẫn chọn các câu khớp YCCĐ khi đề cương ch
  assert.equal(exam.verification.legacy.errors.some(e=>e.code==='revision_criterion'),true);
 });
 
-test('câu nháp thiếu YCCĐ giữ nguyên và báo rõ YCCĐ của ô, đề cương là lỗi riêng',async()=>{
+test('bản nháp có câu thiếu YCCĐ giữ nguyên và báo rõ YCCĐ của ô, đề cương là lỗi riêng',async()=>{
  const data=fixture();
  data.matrices[0].status='locked';
- data.bank.questions=data.bank.questions.slice(0,2).map(q=>({...q,learning_outcome:'',review_status:'draft'}));
+ data.bank.questions=data.bank.questions.slice(0,2).map(q=>({...q,learning_outcome:'',review_status:'approved'}));
  const {response:{exam}}=await api.handle('/api/exams/generate',payload,data,env);
  assert.equal(exam.questions.every(q=>!q.learning_outcome),true);
  const errors=exam.verification.legacy.errors;
@@ -62,4 +62,26 @@ test('đề cương linh hoạt lấy câu đúng YCCĐ trước câu lệch, v�
   const {response}=await api.handle('/api/revisions/propose',{...payload,type_counts:{MC:2},seed:'seed-'+salt},data,env);
   assert.deepEqual(response.question_ids.slice().sort(),['Q1'+salt,'Q2'+salt].sort(),salt);
  }
+});
+
+test('báo thiếu theo đúng mã YCCĐ và lý do dù nhiều câu đã duyệt cùng bài/dạng/mức độ',()=>{
+ const data=fixture(), matrix=data.matrices[0], lesson=data.bank.ppct.lessons[0];
+ matrix.status='locked';
+ lesson.lesson_code=matrix.lessons[0].lesson_code=matrix.requirements[0].lesson_code='B6';
+ lesson.outcomes=['YCCĐ cũ ở vị trí đầu','YCCĐ cần kiểm tra'];
+ lesson.outcome_ids=['B6-YC1','B6-YC2'];
+ matrix.requirements[0].ppct_outcome_id='B6-YC2';
+ matrix.requirements[0].text='YCCĐ cần kiểm tra';
+ const qs=data.bank.questions;
+ qs.forEach(q=>{q.lesson_code='B6';q.learning_outcome='YCCĐ cũ ở vị trí đầu';});
+ qs[0].learning_outcome_id='B6-YC2';
+ qs[1].learning_outcome_id='B6-YC2';
+ qs[1].options=['A','A','B','C'];
+ const {cells}=engine.plan(data,{grade:9,exam_type:'GK1',matrix_id:'M1',subject_name:'Tin học',exam_readiness:true});
+ assert.equal(cells[0].available,1);
+ assert.equal(cells[0].need,2);
+ assert.deepEqual(cells[0].outcomes,['YCCĐ cần kiểm tra']);
+ assert.deepEqual(cells[0].availability_details,{
+  approved_same_axis:4,matching_outcome:2,technical_excluded:1,duplicate_excluded:0
+ });
 });

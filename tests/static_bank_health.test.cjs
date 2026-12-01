@@ -7,7 +7,7 @@ const lesson = { grade: 9, subject_name: 'Tin học', lesson_code: 'B1', lesson_
 const req = (id, fields = {}) => ({ id, lesson_code: 'B1', level: 'Biết', outcome_mode: 'any', ...fields });
 const slot = (id, kind, requirements) => ({ id, number: Number(id.slice(1)), kind, parts: requirements.map(requirement_id => ({ requirement_id })) });
 const matrix = (id, fields = {}) => ({ id, title: `Đề ${id}`, grade: 9, subject_name: 'Tin học', exam_type: 'GK1', status: 'draft', requirements: [req('R1')], slots: [slot('S1', 'MC', ['R1'])], ...fields });
-const q = (id, review_status, fields = {}) => ({ id, grade: 9, subject_name: 'Tin học', lesson_code: 'B1', level: 'Biết', type: 'MC', review_status, learning_outcome: lesson.outcomes[0], question: id, ...fields });
+const q = (id, review_status, fields = {}) => ({ id, grade: 9, subject_name: 'Tin học', lesson_code: 'B1', level: 'Biết', type: 'MC', review_status, learning_outcome: lesson.outcomes[0], question:id,options:['A','B','C','D'],correct:0,statements:['Ý A','Ý B','Ý C','Ý D'].map(text=>({text,correct:true})), ...fields });
 const scope = { grade: 9, subject: 'Tin học', period: 'GK1' };
 const data = (matrices, questions = [], lessons = [lesson]) => ({ bank: { ppct: { lessons }, questions }, matrices });
 

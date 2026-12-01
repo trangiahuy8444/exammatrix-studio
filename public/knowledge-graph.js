@@ -200,9 +200,12 @@
   }
 
   // Dựng đồ thị từ dữ liệu workspace. opts.subject lọc một môn (mặc định: mọi môn có trong dữ liệu).
+  const graphSources = new WeakMap();
+
   function buildGraph(data, opts = {}) {
     const g = createGraph();
     const bank = data?.bank || {};
+    graphSources.set(g,{bank,matrices:list(data?.matrices)});
     const wantSubject = opts.subject ? norm(opts.subject) : null;
     const keep = (s) => !wantSubject || norm(subjectOf(s)) === wantSubject;
     const ppctVersion = bank.ppct?.updated_at || null;
@@ -561,107 +564,65 @@
     return { subject_name: b?.props.subject_name, grade: b?.props.grade, lesson_code: b?.props.lesson_code, outcomes: ys.map(y => y.label), outcome_ids: ys.map(y => y.props.outcome_id) };
   }
 
-  // Ô ma trận (kể cả ô 2D nhận mọi YCCĐ của bài): cần bao nhiêu câu, ngân hàng có bao nhiêu câu đã duyệt đúng bài × mức độ × dạng.
-  function matrixCells(g, matrixId) {
-    return g.ofType('o_ma_tran').filter(o => !matrixId || o.props.matrix_id === matrixId).map(o => {
-      const bai = g.outgoing(o.id, 'can_cu').map(e => e.o)[0];
-      const qs = bai ? g.incoming(bai, 'kiem_tra_bai').map(e => g.node(e.s)).filter(n => n?.type === 'cau' && n.props.level === o.props.level && n.props.type === o.props.kind) : [];
-      const approved = qs.filter(n => n.props.review_status === 'approved').length;
-      return { matrix_id: o.props.matrix_id, lesson_code: o.props.lesson_code, level: o.props.level, kind: o.props.kind, need: o.props.need, approved, other: qs.length - approved, short: Math.max(0, o.props.need - approved) };
-    }).sort((a, b) => String(a.lesson_code).localeCompare(String(b.lesson_code), 'vi', { numeric: true }) || LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
+  function scopedMatrixCells(matrix, bank) {
+    const subject_name=subjectOf(matrix.subject_name), grade=Number(matrix.grade);
+    const requirements=new Map(list(matrix.requirements).filter(Boolean).map(r=>[r.id,r]));
+    const scopes=new Map(),issues=[];
+    for(const slot of list(matrix.slots)){
+      const label=`${KIND_LABELS[slot?.kind]||'Câu'} ${slot?.number??''}`.trim();
+      const parts=list(slot?.parts).map(p=>requirements.get(p?.requirement_id));
+      const first=parts[0];
+      if(!first||parts.some(r=>!r)){issues.push(`${label} chưa gắn yêu cầu ma trận hợp lệ.`);continue;}
+      const lesson=list(bank.ppct?.lessons).find(l=>Number(l.grade)===grade&&
+        norm(subjectOf(l.subject_name))===norm(subject_name)&&norm(l.lesson_code)===norm(first.lesson_code));
+      if(!lesson){issues.push(`${label} có mã bài ${first.lesson_code} chưa tìm thấy trong PPCT.`);continue;}
+      if(parts.some(r=>r.lesson_code!==first.lesson_code||r.level!==first.level)||
+        parts.length>1&&(slot.kind!=='YN'||parts.length!==4)){
+        issues.push(`${label} có nhiều ý thuộc các ô khác nhau. Hãy sửa trong ma trận để đối chiếu ngân hàng.`);continue;
+      }
+      const outcomes=parts.map(r=>r.outcome_mode==='any'?null:core.matrixRequirementOutcome(lesson,r));
+      if(outcomes.some((o,i)=>!o?.text&&parts[i].outcome_mode!=='any')){
+        issues.push(`${label} có YCCĐ chưa tìm thấy trong PPCT.`);continue;
+      }
+      const outcome=outcomes[0];
+      if(outcomes.some(o=>o?.id!==outcome?.id)){
+        issues.push(`${label} có nhiều ý thuộc các YCCĐ khác nhau. Hãy sửa trong ma trận để đối chiếu ngân hàng.`);continue;
+      }
+      const key=JSON.stringify([first.lesson_code,first.level,slot.kind,outcome?.id]);
+      if(!scopes.has(key))scopes.set(key,{matrix_id:matrix.id,grade,subject_name,lesson_code:first.lesson_code,
+        lesson_name:lessonName(lesson),kind:slot.kind,level:first.level,outcome:outcome?.text,outcome_id:outcome?.id,
+        outcome_index:outcome?.index,outcome_mode:first.outcome_mode,need:0});
+      scopes.get(key).need++;
+    }
+    const cells=[...scopes.values()].map(cell=>{
+      const approved=core.cellEligibility(cell,bank,bank.ppct).counts.eligible;
+      const other=core.cellEligibility(cell,bank,bank.ppct,{status:'unapproved'}).counts.eligible;
+      const short=Math.max(0,cell.need-approved);
+      const action=short?(other?'review':'write'):null;
+      const filters={...core.reviewFiltersForCell(cell),status:'unapproved',
+        ...(cell.outcome_id?{outcome_id:cell.outcome_id}:{})};
+      return {...cell,approved,other,short,action,filters};
+    }).sort((a,b)=>a.lesson_code.localeCompare(b.lesson_code,'vi',{numeric:true})||
+       LEVELS.indexOf(a.level)-LEVELS.indexOf(b.level)||KINDS.indexOf(a.kind)-KINDS.indexOf(b.kind));
+    return {cells,issues};
   }
 
-  // Tổng quan dùng đúng kỳ và ngân hàng hiện tại. Ma trận có YCCĐ cụ thể hiện
-  // riêng từng YCCĐ để một câu thuộc yêu cầu khác không che mất chỗ thiếu.
+  function matrixCells(graph, matrixId) {
+    const source=graphSources.get(graph);
+    if(!source)return [];
+    return source.matrices.filter(m=>!matrixId||m.id===matrixId)
+      .flatMap(m=>scopedMatrixCells(m,source.bank).cells);
+  }
+
   function bankHealth(data, { subject, grade, period, grades } = {}) {
-    const matrices = list(data?.matrices).filter(m => text(m?.id) && m.status !== 'archived' &&
+    return list(data?.matrices).filter(m => text(m?.id) && m.status !== 'archived' &&
       (!subject || norm(subjectOf(m.subject_name)) === norm(subject)) &&
       (!grade || grade === 'all' || Number(m.grade) === Number(grade)) &&
       (!Array.isArray(grades) || grades.some(g => Number(g) === Number(m.grade))) &&
-      (!period || m.exam_type === period));
-    if (!matrices.length) return [];
-
-    const bank = data?.bank || {};
-    const graph = buildGraph({ bank, matrices }, { subject });
-    const lessons = new Map(list(bank.ppct?.lessons).filter(l => text(l?.lesson_code))
-      .map(l => [ids.bai(subjectOf(l.subject_name), Number(l.grade), l.lesson_code), l]));
-    const key = ({ lesson_code, level, kind }) => JSON.stringify([lesson_code, level, kind]);
-    return matrices.map(matrix => {
-      const subject_name = subjectOf(matrix.subject_name);
-      const grade = Number(matrix.grade);
-      const bases = matrixCells(graph, matrix.id);
-      const baseByKey = new Map(bases.map(cell => [key(cell), cell]));
-      const requirements = new Map(list(matrix.requirements).filter(Boolean).map(r => [r.id, r]));
-      const lessonBanks = new Map();
-      for (const cell of bases) {
-        if (lessonBanks.has(cell.lesson_code)) continue;
-        const lesson = graph.node(ids.bai(subject_name, grade, cell.lesson_code));
-        if (lesson) {
-          const questions = graph.incoming(lesson.id, 'kiem_tra_bai').map(e => graph.node(e.s));
-          lessonBanks.set(cell.lesson_code, { lesson, questions });
-        }
-      }
-
-      const scopes = new Map(), issues = [];
-      for (const slot of list(matrix.slots)) {
-        const label = `${KIND_LABELS[slot?.kind] || 'Câu'} ${slot?.number ?? ''}`.trim();
-        const parts = list(slot?.parts).map(p => requirements.get(p?.requirement_id));
-        const first = parts[0];
-        if (!first || parts.some(r => !r)) {
-          issues.push(`${label} chưa gắn yêu cầu ma trận hợp lệ.`);
-          continue;
-        }
-        const base = baseByKey.get(key({ ...first, kind: slot.kind }));
-        const lessonBank = lessonBanks.get(first.lesson_code);
-        if (parts.length > 1 && (slot.kind !== 'YN' || parts.length !== 4 ||
-          parts.some(r => r.lesson_code !== first.lesson_code || r.level !== first.level))) {
-          issues.push(`${label} có nhiều ý thuộc các ô khác nhau. Hãy sửa trong ma trận để đối chiếu ngân hàng.`);
-          continue;
-        }
-        if (!base || !lessonBank) {
-          issues.push(`${label} có mã bài ${first.lesson_code || '(trống)'} chưa tìm thấy trong PPCT.`);
-          continue;
-        }
-        const lesson = lessons.get(lessonBank.lesson.id);
-        const outcomes = parts.map(r => r.outcome_mode === 'any' ? null :
-          core.resolveOutcome(lesson, { id: r.ppct_outcome_id, index: r.ppct_outcome_index }));
-        if (outcomes.some((o, i) => !o?.text && parts[i].outcome_mode !== 'any')) {
-          issues.push(`${label} có YCCĐ chưa tìm thấy trong PPCT.`);
-          continue;
-        }
-        const outcome = outcomes[0];
-        if (outcomes.some(o => o?.id !== outcome?.id)) {
-          issues.push(`${label} có nhiều ý thuộc các YCCĐ khác nhau. Hãy sửa trong ma trận để đối chiếu ngân hàng.`);
-          continue;
-        }
-        const scopeKey = key(base) + (outcome?.id || '');
-        if (!scopes.has(scopeKey)) {
-          scopes.set(scopeKey, { ...base, grade, subject_name, lesson_name: lessonBank.lesson.props.name,
-            outcome: outcome?.text, outcome_id: outcome?.id, outcome_index: outcome?.index, need: 0 });
-        }
-        scopes.get(scopeKey).need++;
-      }
-
-      const cells = [...scopes.values()].map(cell => {
-        const matchesOutcome = q => {
-          if (!cell.outcome_id) return true;
-          if (q.props.learning_outcome_id) return q.props.learning_outcome_id === cell.outcome_id;
-          return graph.match(q.id, 'danh_gia', ids.yccd(cell.outcome_id)).length > 0;
-        };
-        const candidates = lessonBanks.get(cell.lesson_code).questions.filter(q =>
-          q.props.lesson_code === cell.lesson_code && q.props.level === cell.level && q.props.type === cell.kind &&
-          matchesOutcome(q));
-        const approved = candidates.filter(q => q.props.review_status === 'approved').length;
-        const other = candidates.filter(q => !['approved', 'archived'].includes(q.props.review_status)).length;
-        const short = Math.max(0, cell.need - approved);
-        const action = short ? (other ? 'review' : 'write') : null;
-        const filters = { ...core.reviewFiltersForCell(cell), status: 'unapproved',
-          ...(cell.outcome_id ? { outcome_id: cell.outcome_id } : {}) };
-        return { ...cell, approved, other, short, action, filters };
-      }).sort((a, b) => a.lesson_code.localeCompare(b.lesson_code, 'vi', { numeric: true }) ||
-        LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
-      return { id: matrix.id, title: matrix.title || matrix.id, grade, cells, issues };
-    }).sort((a, b) => a.grade - b.grade || a.title.localeCompare(b.title, 'vi', { numeric: true }));
+      (!period || m.exam_type === period)).map(matrix=>({
+        id:matrix.id,title:matrix.title||matrix.id,grade:Number(matrix.grade),
+        ...scopedMatrixCells(matrix,data?.bank||{})
+      })).sort((a,b)=>a.grade-b.grade||a.title.localeCompare(b.title,'vi'));
   }
 
   // Bảng phủ: mỗi YCCĐ × mức độ có bao nhiêu câu theo trạng thái duyệt + năng lực & chỉ báo gắn với YCCĐ đó.

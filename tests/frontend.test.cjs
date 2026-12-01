@@ -12,10 +12,10 @@ assert.equal(core.escapeHtml('<img onerror="x">'),'&lt;img onerror=&quot;x&quot;
 console.log('PASS frontend: accents, filters, points, unsupported templates, revision grade, HTML safety');
 {
   const rows=[{lesson_code:'B1',type:'MC',level:'Biết',count:2},{lesson_code:'B1',type:'MC',level:'Biết',count:1},{lesson_code:'B2',type:'ES',level:'Vận dụng',count:1}];
-  const bank=[{id:'x',lesson_code:'B1',type:'MC',level:'Biết',review_status:'approved'},{id:'y',lesson_code:'B1',type:'MC',level:'Biết',review_status:'draft'},{id:'z',lesson_code:'B3',type:'MC',level:'Biết',review_status:'approved'}];
+  const bank=[{id:'x',lesson_code:'B1',type:'MC',level:'Biết',review_status:'approved'},{id:'y',lesson_code:'B1',type:'MC',level:'Biết',review_status:'draft'},{id:'z',lesson_code:'B3',type:'MC',level:'Biết',review_status:'approved'}].map(q=>({...q,question:q.id,options:['A','B','C','D'],correct:0}));
   const cov=core.matrixCellCoverage(rows,[bank[0],bank[2]],bank,3);
   assert.equal(cov.cells.length,2);
-  assert.deepEqual(cov.cells[0],{lesson_code:'B1',type:'MC',level:'Biết',need:9,selected:1,available:1,short:8,bankShort:8});
+  assert.deepEqual(cov.cells[0],{lesson_code:'B1',type:'MC',level:'Biết',count:2,need:9,selected:1,available:1,short:8,bankShort:8});
   assert.equal(cov.outside,1);assert.equal(cov.need,12);
   console.log('PASS frontend: matrix cell coverage while choosing revision questions');
 }
@@ -25,9 +25,10 @@ console.log('PASS frontend: accents, filters, points, unsupported templates, rev
   assert.deepEqual(core.distributeCounts(cells,7),{a:6,b:1});
   assert.deepEqual(core.distributeCounts(cells,0),{});
   const cell={lesson_code:'B1',type:'MC',level:'Biết',outcomes:['Y1']};
-  assert.equal(core.cellMatches(cell,{lesson_code:'B1',type:'MC',level:'Biết',learning_outcome:'Y1'}),true);
-  assert.equal(core.cellMatches(cell,{lesson_code:'B1',type:'MC',level:'Biết',learning_outcome:'Y2'}),false);
-  assert.equal(core.cellMatches({...cell,outcomes:[]},{lesson_code:'B1',type:'MC',level:'Biết',learning_outcome:'Y2'}),true);
+  const q={id:'Q1',question:'Câu mẫu',lesson_code:'B1',type:'MC',level:'Biết',review_status:'approved',options:['A','B','C','D'],correct:0};
+  assert.equal(core.cellMatches(cell,{...q,learning_outcome:'Y1'}),true);
+  assert.equal(core.cellMatches(cell,{...q,learning_outcome:'Y2'}),false);
+  assert.equal(core.cellMatches({...cell,outcomes:[]},{...q,learning_outcome:'Y2'}),true);
   console.log('PASS frontend: chia số câu đề cương theo ô, khớp câu với ô có YCCĐ');
 }
 

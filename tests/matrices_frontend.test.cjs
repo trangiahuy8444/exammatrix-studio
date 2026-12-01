@@ -987,7 +987,7 @@ Khối: 9
         { id: 'Q3', grade: 8, subject_name: 'Tin học', lesson_code: 'B1', type: 'MC', level: 'Hiểu', review_status: 'approved', learning_outcome: 'Trình bày được sơ lược lịch sử phát triển máy tính.', competency: 'NLa' },
         { id: 'Q4', grade: 9, subject_name: 'Tin học', lesson_code: 'B1', type: 'MC', level: 'Biết', review_status: 'approved', learning_outcome: 'YCCĐ khối 9 không được lẫn vào khối 8.', competency: 'NLd' },
         { id: 'Q5', grade: 8, subject_name: 'Toán học', lesson_code: 'B1', type: 'MC', level: 'Biết', review_status: 'approved', learning_outcome: 'YCCĐ môn Toán không được lẫn vào Tin học.', competency: 'TDLL' }
-      ];
+      ].map(q=>({...q,question:q.id,options:['A','B','C','D'],correct:0}));
       await ui.mount(stubHost, {
         context: { subject_name: 'Tin học' },
         ppct: {

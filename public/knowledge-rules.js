@@ -346,7 +346,7 @@
     const lessons = new Map();
     for (const l of list(ppct?.lessons)) {
       if (!l || !text(l.lesson_code)) continue;
-      lessons.set(`${norm(l.subject_name || 'Tin học')}|${Number(l.grade)}|${norm(l.lesson_code)}`, l);
+      lessons.set(`${norm(l.subject_name || 'Tin học')}|${Number(l.grade)}|${core.cellLessonCode(l.lesson_code)}`, l);
     }
     return lessons;
   }
@@ -409,7 +409,7 @@
     const rev = opts.revision === undefined ? (e.revision_snapshot || null) : opts.revision;
     const revKeys = new Set(list(rev?.questions).map(contentKey));
     // YCCĐ theo mã cố định khi tra được trong PPCT (đổi câu chữ YCCĐ không làm lệch đối chiếu).
-    const outcomeKey = q => { const l = lessons.get(`${norm(text(q?.subject_name) || subj)}|${Number(q?.grade)}|${norm(q?.lesson_code)}`); const r = l && core.resolveOutcome(l, { id: q?.learning_outcome_id, text: q?.learning_outcome }); return norm(q?.lesson_code) + '|' + (r ? 'id:' + r.id : 't:' + norm(q?.learning_outcome)); };
+    const outcomeKey = q => { const l = lessons.get(`${norm(text(q?.subject_name) || subj)}|${Number(q?.grade)}|${core.cellLessonCode(q?.lesson_code)}`); const r = l && core.resolveOutcome(l, { id: q?.learning_outcome_id, text: q?.learning_outcome }); return core.cellLessonCode(q?.lesson_code) + '|' + (r ? 'id:' + r.id : 't:' + norm(q?.learning_outcome)); };
     const revOutcomes = new Set(list(rev?.questions).map(outcomeKey));
     F.push([d, 'co_de_cuong', Boolean(rev)]);
     const seenKey = new Map();
@@ -422,11 +422,11 @@
         [c, 'ma_bai', text(q?.lesson_code) || '(trống)']);
       if (q?.type) F.push([c, 'la_dang', q.type]);
       if (q?.level) F.push([c, 'o_muc_do', q.level]);
-      const key = contentKey(q), stem = core.questionKeys(q).stem;
+      const key = contentKey(q), stem = core.cellQuestionKey(q);
       const prev = seenKey.get(stem);
       if (prev && norm(q?.question)) F.push([c, 'trung_voi', prev.c], [c, 'muc_trung', core.RELATION_LABELS[core.questionRelation(prev.q, q)] || 'cùng lời dẫn']);
       else seenKey.set(stem, { c, q });
-      const lesson = lessons.get(`${norm(text(q?.subject_name) || subj)}|${Number(q?.grade)}|${norm(q?.lesson_code)}`);
+      const lesson = lessons.get(`${norm(text(q?.subject_name) || subj)}|${Number(q?.grade)}|${core.cellLessonCode(q?.lesson_code)}`);
       if (lesson) {
         F.push([c, 'thuoc_bai_ppct', true]);
         if (core.resolveOutcome(lesson, { id: q?.learning_outcome_id, text: q?.learning_outcome })) F.push([c, 'danh_gia_yccd_ppct', true]);
@@ -437,10 +437,10 @@
             ? core.parsePrerequisite(code, lesson.grade)
             : { grade: Number(lesson.grade), lesson_code: String(code || '').trim() };
           if (!pr || !pr.lesson_code) continue;
-          const pre = lessons.get(`${norm(lesson.subject_name || subj)}|${pr.grade}|${norm(pr.lesson_code)}`);
+          const pre = lessons.get(`${norm(lesson.subject_name || subj)}|${pr.grade}|${core.cellLessonCode(pr.lesson_code)}`);
           if (!pre) continue;
           const labelCode = pr.grade !== Number(lesson.grade) ? `${pr.grade}:${pr.lesson_code}` : pr.lesson_code;
-          const p = 'bai:' + pr.grade + ':' + norm(pr.lesson_code);
+          const p = 'bai:' + pr.grade + ':' + core.cellLessonCode(pr.lesson_code);
           F.push([c, 'can_bai_tien_de', p], [p, 'ma', labelCode]);
           if (pr.grade === Number(lesson.grade)) {
             const pw = weekOf(pre);

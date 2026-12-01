@@ -154,9 +154,10 @@ async function main(){
  assert.equal(candRes.response.bank_diagnostics.total_in_grade,4);
  assert.equal(candRes.response.bank_diagnostics.approved_in_grade,0);
  assert.equal(candRes.response.bank_diagnostics.strict_empty_slots,2);
- assert.equal(candRes.response.bank_diagnostics.flexible_empty_slots,0);
+ assert.equal(candRes.response.bank_diagnostics.flexible_empty_slots,2);
  assert.equal(candRes.response.flexible_slots.length,2);
- assert.ok(candRes.response.flexible_slots[0].candidates.length>=2);
+ assert.equal(candRes.response.flexible_slots[0].candidates.length,0);
+ flexData.bank.questions.forEach(q=>{q.review_status='approved';});
  await assert.rejects(api.handle('/api/exams/from-matrix',{
   matrix_id:'M1',
   title:'Chế độ chặt vẫn chặn',

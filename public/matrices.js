@@ -1,6 +1,7 @@
 (function(root){
   'use strict';
   const escapeHtml=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const matrixCore=()=>root.BankCore||(typeof module==='object'&&module.exports?require('./core.js'):null);
   const E=escapeHtml;
   const fmtDateTime=(v,fallback='Chưa ghi thời điểm')=>{
     if(root.BankCore&&typeof root.BankCore.formatDateTime==='function')return root.BankCore.formatDateTime(v,fallback);
@@ -214,15 +215,21 @@
   }
 
   // Số câu ĐÃ DUYỆT sẵn có trong ngân hàng cho một ô bảng 2D (bài × dạng × mức độ), để giáo viên biết thiếu câu ngay khi nhập.
-  function gridAvailCount(m, lessonCode, gridType) {
-    const want = { MC_B: ['MC', ['Biết']], MC_H: ['MC', ['Hiểu']], YN: ['YN', null], ES_VD: ['ES', ['Vận dụng', 'Vận dụng thấp']], ES_VDC: ['ES', ['Vận dụng cao']] }[gridType];
-    if (!want) return null;
-    const qs = Array.isArray(ui.ctx?.questions) ? ui.ctx.questions : null;
-    if (!qs) return null;
-    const code = String(lessonCode || '').trim().toLowerCase(), subj = String(subject(m) || '').normalize('NFC').toLowerCase();
-    return qs.filter(q => q && q.review_status === 'approved' && Number(q.grade) === Number(m.grade)
-      && String(q.subject_name || 'Tin học').normalize('NFC').toLowerCase() === subj
-      && String(q.lesson_code || '').trim().toLowerCase() === code && q.type === want[0] && (!want[1] || want[1].includes(q.level))).length;
+  function gridEligibility(m,lessonCode,gridType,bank,ppct) {
+    const want=gridType&&typeof gridType==='object'?[gridType.type,gridType.level]:{MC_B:['MC','Biết'],MC_H:['MC','Hiểu'],YN:['YN',null],ES_VD:['ES','Vận dụng'],ES_VDC:['ES','Vận dụng cao']}[gridType];
+    if(!want||!Array.isArray(bank))return null;
+    const [type,level]=want,core=matrixCore();
+    if(!core)return null;
+    const reqs=new Map((m.requirements||[]).map(r=>[r.id,r]));
+    const scopes=(m.slots||[]).filter(s=>s.kind===type).map(s=>(s.parts||[]).map(p=>reqs.get(p.requirement_id)))
+      .filter(refs=>refs.length&&refs.every(r=>r?.lesson_code===lessonCode&&(!level||r.level===level)));
+    const cell={grade:m.grade,subject_name:subject(m),lesson_code:lessonCode,type,level,outcome_mode:'any'};
+    if(!scopes.length)return core.cellEligibility(cell,bank,ppct).counts.eligible;
+    const ids=new Set(scopes.flatMap(requirements=>core.cellEligibility({...cell,requirements},bank,ppct).eligible.map(q=>q.id)));
+    return core.cellEligibility(cell,bank.filter(q=>ids.has(q.id)),ppct).counts.eligible;
+  }
+  function gridAvailCount(m,lessonCode,gridType){
+    return gridEligibility(m,lessonCode,gridType,ui.ctx?.questions,ui.ctx?.ppct);
   }
   function gridAvailHtml(m, lessonCode, gridType, count) {
     const have = gridAvailCount(m, lessonCode, gridType);
@@ -705,6 +712,10 @@
     return competencies()[0] || 'NLa';
   }
 
+  function specEligibility(cell,bank,ppct,opts){
+    return matrixCore().cellEligibility(cell,bank,ppct,opts);
+  }
+
   function bankOutcomesForLesson(m, lessonCode, opts = {}) {
     if (!m) return { bankItems: [], ppctOnly: [], allItems: [] };
     const { kind = null, level = null, questionsOverride = null } = opts;
@@ -750,20 +761,21 @@
         };
         itemMap.set(itemKey, item);
       }
-      const isApproved = q.review_status === 'approved';
-      const qLevel = normSpecLevel(q.level);
-      const levelMatch = !targetLevel || qLevel === targetLevel;
-      const kindMatch = !kind || q.type === kind;
-      item.lessonTotal += 1;
-      if (levelMatch) {
-        item.levelTotal += 1;
-        if (isApproved) item.levelApproved += 1;
-        if (kindMatch) {
-          item.exactTotal += 1;
-          if (isApproved) item.exactApproved += 1;
-        }
-      }
     });
+
+    const ppct=ui.ctx?.ppct;
+    for(const item of itemMap.values()){
+      const cell={grade:m.grade,subject_name:subject(m),lesson_code:lessonCode,level:targetLevel,
+        type:kind,text:item.text,ppct_outcome_index:item.ppct_outcome_index,ppct_outcome_id:item.ppct_outcome_id};
+      const count=(criteria,status)=>specEligibility(criteria,lessonQuestions,ppct,{status}).counts.eligible;
+      item.exactApproved=count(cell,'approved');
+      item.exactTotal=item.exactApproved+count(cell,'unapproved');
+      const levelCell={...cell,type:undefined};
+      item.levelApproved=count(levelCell,'approved');
+      item.levelTotal=item.levelApproved+count(levelCell,'unapproved');
+      const lessonCell={...levelCell,level:undefined};
+      item.lessonTotal=count(lessonCell,'approved')+count(lessonCell,'unapproved');
+    }
 
     const bankItems = [...itemMap.values()].sort((a, b) =>
       (b.exactApproved - a.exactApproved)
@@ -991,7 +1003,6 @@
       ? questionsOverride
       : (Array.isArray(ui.ctx?.questions) ? ui.ctx.questions : []);
     const targetGrade = Number(m.grade);
-    const targetSubject = normSpecText(subject(m) || 'Tin học');
     const reqById = new Map((m.requirements || []).map(r => [r.id, r]));
 
     const shuffleCopy = arr => {
@@ -1026,19 +1037,8 @@
       const { lCode, kind, lvl, slots } = g;
       totalSlots += slots.length;
       const pl = lessons(m.grade).find(l => normSpecText(l.lesson_code) === normSpecText(lCode));
-      const basePool = pool.filter(q =>
-        q
-        && q.review_status !== 'archived'
-        && Number(q.grade) === targetGrade
-        && normSpecText(q.subject_name || 'Tin học') === targetSubject
-        && normSpecText(q.lesson_code) === normSpecText(lCode)
-        && String(q.learning_outcome || '').trim()
-      );
-
-      let candidates = basePool.filter(q => q.review_status === 'approved' && q.type === kind && normSpecLevel(q.level) === lvl);
-      if (!candidates.length) candidates = basePool.filter(q => q.type === kind && normSpecLevel(q.level) === lvl);
-      if (!candidates.length) candidates = basePool.filter(q => normSpecLevel(q.level) === lvl);
-      if (!candidates.length) candidates = basePool;
+      const candidates=specEligibility({grade:targetGrade,subject_name:subject(m),lesson_code:lCode,
+        type:kind,level:lvl,outcome_mode:'any'},pool,ui.ctx?.ppct).eligible;
 
       if (candidates.length) {
         const shuffled = shuffleCopy(candidates);
@@ -5021,7 +5021,7 @@ Quy ước:
     const revisions=(ui.ctx.revisions||[]).filter(r=>r.grade===m.grade);
     const strictMatched=Array.isArray(g.slots)?g.slots.filter(s=>(s.candidates||[]).length>0).length:0;
     const flexMatched=Array.isArray(g.flexible_slots)?g.flexible_slots.filter(s=>(s.candidates||[]).length>0).length:strictMatched;
-    const diagBanner=(diag||Array.isArray(g.flexible_slots))?`<div class="callout ${g.flexibleMode?'':'warning'}" style="margin:10px 0 12px;padding:12px 14px;background:${g.flexibleMode?'#eff6ff':'#fffbeb'};border:1px solid ${g.flexibleMode?'#93c5fd':'#fcd34d'};border-radius:8px"><div style="font-size:13px;margin-bottom:6px"><strong>Ngân hàng Khối ${E(m.grade)}:</strong> ${diag?`${diag.total_in_grade} câu (${diag.approved_in_grade} đã duyệt · ${diag.unapproved_in_grade} nháp/chờ duyệt) · `:''}Khớp chặt (YCCĐ nguồn &amp; đã duyệt): <strong>${strictMatched}/${slots.length}</strong> vị trí · Khớp linh hoạt (cùng Bài &amp; Mức độ): <strong>${flexMatched}/${slots.length}</strong> vị trí.</div><label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;font-weight:600;color:#0f172a;cursor:pointer"><input type="checkbox" id="mx-flexible-mode"${g.flexibleMode?' checked':''}><span>Tạo bản nháp linh hoạt (có thể dùng câu chưa duyệt hoặc lệch YCCĐ khi thiếu câu khớp)</span></label></div>`:'';
+    const diagBanner=(diag||Array.isArray(g.flexible_slots))?`<div class="callout ${g.flexibleMode?'':'warning'}" style="margin:10px 0 12px;padding:12px 14px;background:${g.flexibleMode?'#eff6ff':'#fffbeb'};border:1px solid ${g.flexibleMode?'#93c5fd':'#fcd34d'};border-radius:8px"><div style="font-size:13px;margin-bottom:6px"><strong>Ngân hàng Khối ${E(m.grade)}:</strong> ${diag?`${diag.total_in_grade} câu (${diag.approved_in_grade} đã duyệt · ${diag.unapproved_in_grade} nháp/chờ duyệt) · `:''}Khớp chặt (YCCĐ nguồn &amp; đã duyệt): <strong>${strictMatched}/${slots.length}</strong> vị trí · Khớp linh hoạt (cùng Bài &amp; Mức độ): <strong>${flexMatched}/${slots.length}</strong> vị trí.</div><label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;font-weight:600;color:#0f172a;cursor:pointer"><input type="checkbox" id="mx-flexible-mode"${g.flexibleMode?' checked':''}><span>Tạo bản nháp linh hoạt (vẫn dùng câu đã duyệt; chỉ nới YCCĐ khi thiếu câu khớp)</span></label></div>`:'';
     const optLabel=q=>{
       const statusTag=(q.review_status&&q.review_status!=='approved')?(q.review_status==='pending_review'?'[Chờ duyệt] ':q.review_status==='needs_review'?'[Cần sửa] ':'[Nháp] '):'';
       const idPart=/^[A-Z]{1,6}-[0-9a-f-]{12,}$/i.test(String(q.id||''))?'':(q.id+' · ');
@@ -5243,6 +5243,6 @@ Quy ước:
     openEditorWithDraft(draft);
     return {reused:false,matrix:draft};
   }
-  const api={matrixDocxBytes,htmlToOoxml,syncSpecFromExam,shortfallHtml,mount,formatRefs,filterRecords,visibleActions,escapeHtml,packageSummary,effectiveKinds,setAllowedKinds,ynTable,setYnCoefficient,requirementLevelOptions,parseMatrixFromMarkdown,downloadMatrixExcelSample,downloadMatrixJsonSample,downloadMatrixMdSample,copyMatrixAiPrompt,computeCv7991Warnings,buildMatrixView,generateMatrixWordHtml,generateMatrixWordStandaloneHtml,downloadMatrixWord,downloadMatrixJson,openCustomMatrixExportDialog,newDraft,openEditorWithDraft,openEditorWithExamSpec,createFromPlan,getAssessmentPlansForMatrix,updateSlotsFromGrid,renumberAllSlots,sortLessonsByPpct,fillLessonPpctRequirements,splitQuestionRequirements,mergeQuestionRequirements,bankOutcomesForLesson,reconcileSpecRequirements,applySpecBankSelections,autoFillSpecFromBank,openSpecBankPickerDialog,syncSpecFromExam,normalizeSlotNumbers,matrixGridHtml,specGridHtml};
+  const api={gridEligibility,specEligibility,matrixDocxBytes,htmlToOoxml,syncSpecFromExam,shortfallHtml,mount,formatRefs,filterRecords,visibleActions,escapeHtml,packageSummary,effectiveKinds,setAllowedKinds,ynTable,setYnCoefficient,requirementLevelOptions,parseMatrixFromMarkdown,downloadMatrixExcelSample,downloadMatrixJsonSample,downloadMatrixMdSample,copyMatrixAiPrompt,computeCv7991Warnings,buildMatrixView,generateMatrixWordHtml,generateMatrixWordStandaloneHtml,downloadMatrixWord,downloadMatrixJson,openCustomMatrixExportDialog,newDraft,openEditorWithDraft,openEditorWithExamSpec,createFromPlan,getAssessmentPlansForMatrix,updateSlotsFromGrid,renumberAllSlots,sortLessonsByPpct,fillLessonPpctRequirements,splitQuestionRequirements,mergeQuestionRequirements,bankOutcomesForLesson,reconcileSpecRequirements,applySpecBankSelections,autoFillSpecFromBank,openSpecBankPickerDialog,syncSpecFromExam,normalizeSlotNumbers,matrixGridHtml,specGridHtml};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.MatrixUI=api;
 })(typeof window!=='undefined'?window:globalThis);

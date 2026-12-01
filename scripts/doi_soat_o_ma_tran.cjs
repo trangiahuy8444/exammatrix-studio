@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const C = require('../public/core.js');
 const E = require('../public/static-exam-engine.js');
 const KG = require('../public/knowledge-graph.js');
+const Matrix = require('../public/matrices.js');
 
 const norm = value => String(value ?? '').normalize('NFC').trim().toLowerCase().replace(/\s+/g,' ');
 const subject = value => norm(value || 'Tin học');
@@ -48,11 +49,11 @@ function audit(data, matrix) {
     const outcome=C.matrixRequirementOutcome(lesson,r);
     const cell={...r,grade:matrix.grade,subject_name:matrix.subject_name,type:slot.kind,need:0};
     const key=JSON.stringify([r.lesson_code,slot.kind,r.level,r.outcome_mode==='any'?'*':outcome?.id||r.ppct_outcome_id||r.text,requirements.map(x=>[x.lesson_code,x.level,x.outcome_mode,x.ppct_outcome_id,x.ppct_outcome_index])]);
-    if(!groups.has(key))groups.set(key,{cell,lesson,outcome,requirements,slot_numbers:[]});
+    if(!groups.has(key))groups.set(key,{cell,lesson,outcome,requirements,slot_numbers:[],slots:[]});
     const group=groups.get(key);
-    group.cell.need++; group.slot_numbers.push(slot.number);
+    group.cell.need++; group.slot_numbers.push(slot.number); group.slots.push(slot);
   }
-  const cells=[...groups.values()].map(({cell,lesson,outcome,requirements,slot_numbers})=>{
+  const cells=[...groups.values()].map(({cell,lesson,outcome,requirements,slot_numbers,slots})=>{
     const sameCourse=q=>q.grade===cell.grade&&subject(q.subject_name)===subject(cell.subject_name);
     const approved=q=>q.review_status==='approved';
     const axis=q=>sameCourse(q)&&q.type===cell.type&&q.lesson_code===cell.lesson_code&&q.level===cell.level;
@@ -90,7 +91,17 @@ function audit(data, matrix) {
       row.any_outcome===(cell.outcome_mode==='any')&&(row.any_outcome||row.outcome===outcome?.text));
     const n=selected.size;
     // Các bộ đếm cũ được mô phỏng theo tiêu chí riêng. Sau khi hội tụ, mỗi màn hình gọi chung cellEligibility.
-    const counts=common ? Object.fromEntries(['luoi_2d','bang_2','suc_khoe','de_cuong','cell_matches','bo_chon','bao_thieu','linh_hoat_mac_dinh','kiem_dinh'].map(key=>[key,n])) : {
+    const counts=common ? {
+      luoi_2d:Matrix.gridEligibility({...matrix,slots},cell.lesson_code,{type:cell.type,level:cell.level},bank,ppct),
+      bang_2:Matrix.specEligibility(cell,bank,ppct).counts.eligible,
+      suc_khoe:graphCell?.approved??null,
+      de_cuong:C.cellEligibility(cell,bank,ppct).counts.eligible,
+      cell_matches:C.matrixCellCoverage([{...cell,count:cell.need}],[],bank,1,ppct).cells[0].available,
+      bo_chon:E.slotEligibility(matrix,slots[0],bank,ppct).counts.eligible,
+      bao_thieu:shortage?.approved??null,
+      linh_hoat_mac_dinh:E.slotEligibility(matrix,slots[0],bank,ppct).counts.eligible,
+      kiem_dinh:bank.filter(q=>selected.has(q.id)&&E.slotEligibility(matrix,slots[0],[q],ppct).counts.eligible).length
+    } : {
       luoi_2d:bank.filter(q=>approved(q)&&Number(q.grade)===cell.grade&&subject(q.subject_name)===subject(cell.subject_name)&&
         norm(q.lesson_code)===norm(cell.lesson_code)&&q.type===cell.type&&(cell.type==='YN'||levelKey(q.level)===levelKey(cell.level))).length,
       bang_2:(legacyFill.length?legacyFill:rawBank.filter(q=>q.type===cell.type&&levelKey(q.level)===levelKey(cell.level)).length?
@@ -104,7 +115,8 @@ function audit(data, matrix) {
     return { bai:cell.lesson_code,dang:cell.type,muc_do:cell.level,ma_yccd:cell.outcome_mode==='any'?'*':outcome?.id??null,
       ma_yccd_da_luu:cell.ppct_outcome_id??null,chi_so_da_luu:cell.ppct_outcome_index??null,chi_so_doi_chieu:outcome?.index??null,
       phan_muc:lesson?.section??null,phan_loai:C.ppctLessonSection(lesson),nhan_chu_de:!!(lesson?.topic_source||lesson?.topic||'').match(/^chủ đề(?:\s|$)/i),
-      can:cell.need,vi_tri:slot_numbers,counts,dung_duoc:[...selected],
+      can:cell.need,vi_tri:slot_numbers,counts,
+      ...(common?{linh_hoat_chi_noi_yccd:E.slotEligibility(matrix,slots[0],bank,ppct,{flexible:true}).counts.eligible}:{}),dung_duoc:[...selected],
       bi_loai:common?.rejected??bank.filter(q=>!selected.has(q.id)).map(q=>({id:q.id,reason:rejection(q)})) };
   });
   const validation=E.validateMatrix(matrix,ppct);

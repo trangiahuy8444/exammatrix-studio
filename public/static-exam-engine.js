@@ -115,19 +115,13 @@
   const anyOutcome = r => obj(r) && r.outcome_mode === 'any';
   const outcomeLabel = (r,l) => anyOutcome(r) ? '(Mọi YCCĐ của bài)' : core.matrixRequirementOutcome(l,r)?.text;
   // YCCĐ của câu so với yêu cầu ma trận: theo mã cố định trước (learning_outcome_id / ppct_outcome_id), rồi đúng chữ, rồi chỉ số cũ.
-  const outcomeOk = (q,r,l) => {
-    const got=core.resolveOutcome(l,{id:q.learning_outcome_id,text:q.learning_outcome});
-    if(!got)return false;
-    if(anyOutcome(r))return true;
-    const want=core.matrixRequirementOutcome(l,r);
-    return !!want&&want.index===got.index;
-  };
+  const outcomeOk=(q,r,l)=>core.cellOutcomeMatches(r,q,l);
   // Khóa YCCĐ để so đề với đề cương: mã YCCĐ khi tra được trong PPCT, nếu không thì chữ YCCĐ.
   function outcomeKeyFn(ppct){
     const ls=lessons(ppct);
-    return q=>{const l=ls.find(x=>Number(x.grade)===Number(q.grade)&&subject(x.subject_name)===subject(q.subject_name)&&norm(x.lesson_code)===norm(q.lesson_code));
+    return q=>{const l=ls.find(x=>Number(x.grade)===Number(q.grade)&&subject(x.subject_name)===subject(q.subject_name)&&core.cellLessonCode(x.lesson_code)===core.cellLessonCode(q.lesson_code));
       const r=l&&core.resolveOutcome(l,{id:q.learning_outcome_id,text:q.learning_outcome});
-      return norm(q.lesson_code)+'|'+(r?'id:'+r.id:'t:'+norm(q.learning_outcome));};
+      return core.cellLessonCode(q.lesson_code)+'|'+(r?'id:'+r.id:'t:'+norm(q.learning_outcome));};
   }
   function singleRequirement(s,m) {
     if(!obj(s)||!Array.isArray(s.parts)||!s.parts.length||!s.parts.every(p=>obj(p)))return false;
@@ -138,14 +132,7 @@
     const key=r=>[r.lesson_code,r.level,anyOutcome(r)?'*':r.ppct_outcome_index].join('|');
     return reqs.every(r=>key(r)===key(reqs[0]));
   }
-  function technical(q) {
-    if(!obj(q)||!text(q.id)||!text(q.question)||!text(q.learning_outcome)||!LEVELS.includes(q.level))return false;
-    if(q.type==='MC')return Array.isArray(q.options)&&q.options.length===4&&q.options.every(text)&&new Set(q.options.map(norm)).size===4&&Number.isInteger(q.correct)&&q.correct>=0&&q.correct<4;
-    if(q.type==='SHORT')return ['short_answer','correct_answer','answer'].some(k=>text(q[k])||typeof q[k]==='number'&&Number.isFinite(q[k]));
-    if(q.type==='YN')return Array.isArray(q.statements)&&q.statements.length===4&&q.statements.every(st=>obj(st)&&text(st.text)&&typeof st.correct==='boolean')&&new Set(q.statements.map(st=>norm(st.text))).size===4;
-    if(q.type==='ES')return Array.isArray(q.rubric)&&q.rubric.length>0&&q.rubric.every(r=>obj(r)&&text(r.criterion)&&positive(r.points));
-    return false;
-  }
+  const technical=q=>core.technicalQuestion(q)&&LEVELS.some(level=>core.cellLevel(level)===core.cellLevel(q.level))&&(text(q.learning_outcome)||text(q.learning_outcome_id));
   function validateMatrix(matrix,ppct) {
     const errors=[],warnings=[];let total=0;let supported=true;
     const error=(code,path,message)=>errors.push({code,path,message});
@@ -244,14 +231,27 @@
     if(!report.exam_supported)fail('Ma trận có câu nhiều ý gắn với nhiều YCCĐ khác nhau. Bản trên trình duyệt chỉ tạo đề với câu một ý, hoặc câu Đúng/Sai có 4 ý cùng một YCCĐ; hãy sửa các ý về cùng một YCCĐ hoặc tách thành câu riêng.');
     return m;
   }
-  function eligible(q,m,s,ppct,approved=true) {
-    if(!technical(q)||(approved&&q.review_status!=='approved')||q.grade!==m.grade||subject(q.subject_name)!==subject(m.subject_name)||q.type!==s.kind)return false;
-    return s.parts.every(p=>{const r=m.requirements.find(r=>r.id===p.requirement_id),l=r&&lesson(ppct,m,r.lesson_code);return r&&l&&q.lesson_code===r.lesson_code&&q.level===r.level&&outcomeOk(q,r,l);});
+  function matrixSlotCell(matrix,slot){
+    const requirements=list(slot.parts).map(part=>list(matrix.requirements).find(r=>r.id===part.requirement_id)).filter(Boolean);
+    return {...requirements[0],requirements,grade:matrix.grade,subject_name:matrix.subject_name||'Tin học',type:slot.kind};
   }
-  function unique(qs) { const ids=new Set(),texts=new Set();return qs.filter(q=>{const t=norm(q.question);if(ids.has(q.id)||texts.has(t))return false;ids.add(q.id);texts.add(t);return true;}); }
+  function slotEligibility(matrix,slot,questions,ppct,opts){
+    const cell=matrixSlotCell(matrix,slot);
+    if(cell.requirements.length!==list(slot.parts).length||!cell.requirements.length)return {eligible:[],rejected:[],counts:{eligible:0}};
+    return core.cellEligibility(cell,questions,ppct,opts);
+  }
+  function unique(qs) {
+    const ids=new Set(),texts=new Set();
+    return qs.filter(q=>{const t=core.cellQuestionKey(q);if(ids.has(q.id)||texts.has(t))return false;ids.add(q.id);texts.add(t);return true;});
+  }
   function candidates(matrix,questions,ppct) {
     usable(matrix,ppct);
-    return clone({matrix,slots:matrix.slots.map(slot=>({slot,requirements:slot.parts.map(p=>matrix.requirements.find(r=>r.id===p.requirement_id)),candidates:unique(list(questions).filter(q=>eligible(q,matrix,slot,ppct))).map(q=>({...q,content_hash:contentHash(q),source_snapshot_hash:fingerprint(q),recently_used:[]}))}))});
+    return clone({matrix,slots:matrix.slots.map(slot=>({
+      slot,requirements:matrixSlotCell(matrix,slot).requirements,
+      candidates:slotEligibility(matrix,slot,questions,ppct).eligible.map(q=>({
+        ...q,content_hash:contentHash(q),source_snapshot_hash:fingerprint(q),recently_used:[]
+      }))
+    }))});
   }
   function shortfall(matrix,questions,ppct) {
     const v=validateMatrix(matrix,ppct),cells=[],unresolved_slots=[],groups=new Map();
@@ -260,11 +260,11 @@
       const outcome=outcomeLabel(r,l),key=[r.lesson_code,s.kind,r.level,outcome].join('|');
       if(!groups.has(key))groups.set(key,{lesson_code:r.lesson_code,outcome,any_outcome:anyOutcome(r),kind:s.kind,level:r.level,needed:0,approved:0,pending_review:0,needs_review:0,draft:0,shortfall:0,slot:s});groups.get(key).needed++;
     }
-    for(const c of groups.values()){for(const status of ['approved','pending_review','needs_review','draft'])c[status]=unique(list(questions).filter(q=>q.review_status===status&&eligible(q,matrix,c.slot,ppct,false))).length;c.shortfall=Math.max(0,c.needed-c.approved);delete c.slot;cells.push(c);}
+    for(const c of groups.values()){for(const status of ['approved','pending_review','needs_review','draft'])c[status]=slotEligibility(matrix,c.slot,questions,ppct,{status}).counts.eligible;c.shortfall=Math.max(0,c.needed-c.approved);delete c.slot;cells.push(c);}
     const complete=v.valid&&v.exam_supported&&!unresolved_slots.length, total_shortfall=cells.reduce((s,c)=>s+c.shortfall,0);
     // A cross-cell matching check catches the same content claimed by multiple cells.
     let feasible=true;
-    if(complete&&total_shortfall===0){try{assign(matrix.slots.map(s=>({slot:s,candidates:unique(list(questions).filter(q=>eligible(q,matrix,s,ppct)))})),{});}catch(_){feasible=false;}}
+    if(complete&&total_shortfall===0){try{assign(matrix.slots.map(s=>({slot:s,candidates:slotEligibility(matrix,s,questions,ppct).eligible})),{});}catch(_){feasible=false;}}
     return clone({ok:complete&&total_shortfall===0&&feasible,complete,total_shortfall,cells,issues:[...v.errors,...(!feasible?[{code:'overlap',message:'Câu ứng viên trùng nhau giữa các ô; chưa đủ câu độc lập.'}]:[])],unresolved_slots});
   }
   function source(data,payload) {
@@ -291,21 +291,18 @@
         fail('Dòng Ôn tập / Kiểm tra định kỳ không dùng làm đơn vị kiến thức ra đề.');
       }
       const outcomes=r.outcomes===undefined?list(l.outcomes):r.outcomes;if(!Array.isArray(outcomes)||!outcomes.length||outcomes.some(o=>!text(o)||!list(l.outcomes).includes(o)))fail('YCCĐ phân bố không thuộc PPCT.');
-      const pool=unique(data.bank.questions.filter(q=>technical(q)&&q.review_status==='approved'&&q.grade===p.grade&&subject(q.subject_name)===subject(subj)&&q.lesson_code===r.lesson_code&&q.type===r.type&&q.level===r.level&&outcomes.includes(q.learning_outcome)));
+      const pool=core.cellEligibility({...r,grade:p.grade,subject_name:subj,outcomes},data.bank.questions,data.bank.ppct).eligible;
       for(let i=0;i<r.count;i++)slots.push({slot:{id:'BP-'+index+'-'+i,kind:r.type,number:slots.filter(s=>s.slot.kind===r.type).length+1,parts:[{id:'BP-P-'+index+'-'+i,points:Number(r.points_per_question)}]},candidates:pool,cell:{lesson_code:r.lesson_code,type:r.type,level:r.level,outcomes:r.outcomes||[]}});
       total+=r.count*Number(r.points_per_question);
     });if(!near(total,10))fail('Tổng điểm phân bố phải bằng 10.');
     if(slots.length>500)fail('Phân bố vượt giới hạn 500 câu.');return {matrix:null,slots,blueprint:clone(p.blueprint)};
   }
-  function matrixCellAvailability(questions,m,s,ppct,available){
-    const refs=s.requirements.map(r=>({r,l:lesson(ppct,m,r.lesson_code)}));
-    const sameAxis=questions.filter(q=>q?.review_status==='approved'&&q.grade===m.grade&&
-      subject(q.subject_name)===subject(m.subject_name)&&q.type===s.slot.kind&&
-      refs.every(({r})=>q.lesson_code===r.lesson_code&&q.level===r.level));
-    const mapped=sameAxis.filter(q=>refs.every(({r,l})=>l&&outcomeOk(q,r,l)));
-    const ready=mapped.filter(technical).length;
-    return {approved_same_axis:sameAxis.length,matching_outcome:mapped.length,
-      technical_excluded:mapped.length-ready,duplicate_excluded:Math.max(0,ready-available)};
+  function matrixCellAvailability(questions,m,s,ppct){
+    const {eligible,by_reason:r}=slotEligibility(m,s,questions,ppct).counts;
+    const tech=r.thieu_noi_dung_ky_thuat||0, duplicates=r.trung_cau||0;
+    const matching_outcome=eligible+tech+duplicates;
+    return {approved_same_axis:matching_outcome+(r.le_yccd||0)+(r.khong_khop_ma_yccd||0)+(r.khong_khop_chu_yccd||0),
+      matching_outcome,technical_excluded:tech,duplicate_excluded:duplicates};
   }
 
   function cellGroups(src,ppct,diagnoseBank) {
@@ -327,7 +324,7 @@
     }
     return [...groups.values()].map(({sample,...cell})=>{
       if(diagnoseBank&&src.matrix&&cell.pool.length<cell.need){
-        cell.availability_details=matrixCellAvailability(diagnoseBank,src.matrix,sample,ppct,cell.pool.length);
+        cell.availability_details=matrixCellAvailability(diagnoseBank,src.matrix,sample.slot,ppct);
       }
       return cell;
     });
@@ -554,8 +551,8 @@
     const rank=opts.verifiedRank||(()=>0);
     const ordered=slots.map((s,i)=>({i,slot:s.slot,pool:s.candidates.filter(q=>!opts.revision||coverage.has(ok(q))).sort((a,b)=>Number(hashes.has(matchKey(b)))-Number(hashes.has(matchKey(a)))||rank(b)-rank(a)||sha256(String(opts.seed||'')+a.id).localeCompare(sha256(String(opts.seed||'')+b.id)))})).sort((a,b)=>a.pool.length-b.pool.length);
     const ids=new Set(),texts=new Set(),result=[];let attempts=0;
-    function search(index,matched){const remaining=ordered.slice(index);const available=remaining.flatMap(s=>s.pool).filter(q=>!ids.has(q.id)&&!texts.has(norm(q.question)));if(new Set(available.map(q=>q.id)).size<remaining.length||new Set(available.map(q=>norm(q.question))).size<remaining.length||matched+new Set(available.filter(q=>hashes.has(matchKey(q))).map(q=>q.id)).size<need)return false;if(++attempts>200000)fail('Không thể hoàn tất ghép câu trong giới hạn; hãy chọn câu cụ thể theo từng vị trí.');if(matched+ordered.length-index<need)return false;if(index===ordered.length)return matched>=need&&(!opts.exact||matched===need);
-      const s=ordered[index];for(const q of s.pool){const marker=norm(q.question),hit=Number(hashes.has(matchKey(q)));if(ids.has(q.id)||texts.has(marker)||(opts.exact&&matched+hit>need))continue;ids.add(q.id);texts.add(marker);result[s.i]=q;if(search(index+1,matched+hit))return true;ids.delete(q.id);texts.delete(marker);}return false;}
+    function search(index,matched){const remaining=ordered.slice(index);const available=remaining.flatMap(s=>s.pool).filter(q=>!ids.has(q.id)&&!texts.has(core.cellQuestionKey(q)));if(new Set(available.map(q=>q.id)).size<remaining.length||new Set(available.map(q=>core.cellQuestionKey(q))).size<remaining.length||matched+new Set(available.filter(q=>hashes.has(matchKey(q))).map(q=>q.id)).size<need)return false;if(++attempts>200000)fail('Không thể hoàn tất ghép câu trong giới hạn; hãy chọn câu cụ thể theo từng vị trí.');if(matched+ordered.length-index<need)return false;if(index===ordered.length)return matched>=need&&(!opts.exact||matched===need);
+      const s=ordered[index];for(const q of s.pool){const marker=core.cellQuestionKey(q),hit=Number(hashes.has(matchKey(q)));if(ids.has(q.id)||texts.has(marker)||(opts.exact&&matched+hit>need))continue;ids.add(q.id);texts.add(marker);result[s.i]=q;if(search(index+1,matched+hit))return true;ids.delete(q.id);texts.delete(marker);}return false;}
     if(!search(0,0)){
       // Chỉ rõ vị trí thiếu (mô phỏng 9 môn, 24/11/2026): nhóm các vị trí dùng chung một tập câu ứng viên.
       const KIND_NAME={MC:'Trắc nghiệm',YN:'Đúng/Sai',SHORT:'Trả lời ngắn',ES:'Tự luận'},groups=new Map();
@@ -627,7 +624,7 @@
     const changed=group(q=>q.source_snapshot_hash!==fingerprint(q));
     if(changed.length)add('snapshot',`Nội dung câu đã thay đổi so với bản chụp lúc tạo đề (hoặc đề tạo bằng bản cũ chưa có bản chụp): ${listLabels(changed)}. Hãy tạo lại đề hoặc dùng "Kiểm định lại" sau khi sửa.`,{questions:changed});
     const seenId=new Map(),seenText=new Map(),dups=[];
-    qs.forEach((q,i)=>{const t=norm(q.question);if(seenId.has(q.id)||seenText.has(t))dups.push(qLabel(q,i)+' trùng '+(seenId.get(q.id)||seenText.get(t)));seenId.set(q.id,qLabel(q,i));seenText.set(t,qLabel(q,i));});
+    qs.forEach((q,i)=>{const t=core.cellQuestionKey(q);if(seenId.has(q.id)||seenText.has(t))dups.push(qLabel(q,i)+' trùng '+(seenId.get(q.id)||seenText.get(t)));seenId.set(q.id,qLabel(q,i));seenText.set(t,qLabel(q,i));});
     if(dups.length)add('duplicate','Đề bị trùng câu: '+listLabels(dups)+'.');
     if(!changed.length&&e.snapshot_integrity!==sha256(canonical({questions:e.questions,matrix:e.matrix_snapshot||null,blueprint:e.blueprint,revision:e.revision_snapshot,ppct:e.ppct_snapshot})))add('snapshot','Bản chụp đề (ma trận, đề cương, PPCT đi kèm) đã bị thay đổi sau khi tạo.');
     try{
@@ -644,9 +641,10 @@
           if(!q){bad.push(label+': chưa có câu');continue;}
           if(q.type!==s.kind){bad.push(label+': sai dạng câu');continue;}
           const r=list(matrix.requirements).find(r=>r.id===s.parts[0]?.requirement_id),l=r&&lesson(ppctE,matrix,r.lesson_code);
-          if(r&&q.lesson_code!==r.lesson_code)bad.push(`${label}: câu thuộc bài ${q.lesson_code}, ô cần bài ${r.lesson_code}`);
-          else if(r&&q.level!==r.level)bad.push(`${label}: câu mức ${q.level}, ô cần mức ${r.level}`);
-          else if(r&&l&&!outcomeOk(q,r,l)){
+          const rejected=slotEligibility(matrix,s,[q],ppctE).rejected[0]?.reason;
+          if(rejected==='sai_bai')bad.push(`${label}: câu thuộc bài ${q.lesson_code}, ô cần bài ${r?.lesson_code}`);
+          else if(rejected==='sai_muc_do')bad.push(`${label}: câu mức ${q.level}, ô cần mức ${r?.level}`);
+          else if(['le_yccd','khong_khop_ma_yccd','khong_khop_chu_yccd'].includes(rejected)&&r&&l){
             bad.push(`${label}: YCCĐ của câu không khớp ${anyOutcome(r)?'YCCĐ nào của bài trong PPCT':'YCCĐ của ô'}`);
             const want=core.matrixRequirementOutcome(l,r);
             const got=core.resolveOutcome(l,{id:q.learning_outcome_id,text:q.learning_outcome});
@@ -654,6 +652,7 @@
               expected:anyOutcome(r)?'Một YCCĐ của bài trong PPCT':want?.text||r.text||'',
               actual:got?.text||q.learning_outcome||''});
           }
+          else if(rejected)bad.push(`${label}: câu không đủ điều kiện (${rejected}).`);
           else if(!near(Number(q.points),pts))bad.push(`${label}: câu ${q.points} điểm, ô ${pts} điểm`);
         }
         if(bad.length)add('matrix_cell','Câu không khớp vị trí ma trận: '+listLabels(bad)+'.',{cells:bad,outcome_mismatches:outcomeMismatches});
@@ -672,5 +671,5 @@
     const actualRevision=revision||work.revisions.find(r=>r.id===p.revision_id);
     return freeze({exams,exams_all:[...clone(list(data.exams)),...exams],revision:clone(actualRevision),revisions:clone(work.revisions),revision_size:actualRevision.questions.length,outside_per_exam:exams[0].question_count-exams[0].revision_match_count,warnings:['Các đề có thể dùng chung câu; không bảo đảm bộ đề không trùng câu.']});
   }
-  return {validateMatrix,shortfall,candidates,plan,generateExam,proposeRevision,generateSet,verifyExam,subjectContext,matrixDigest:digest,jsonDigest:value=>sha256(canonical(value)),fingerprint,contentHash,revisionCoverage,questionMatchKey:matchKey,questionStemKey:stemKey,matchesMatrixOutcome:outcomeOk,lmsQuestionPerformance,verifiedQuestionRank};
+  return {validateMatrix,shortfall,candidates,plan,generateExam,proposeRevision,generateSet,verifyExam,subjectContext,matrixDigest:digest,jsonDigest:value=>sha256(canonical(value)),fingerprint,contentHash,revisionCoverage,questionMatchKey:matchKey,questionStemKey:stemKey,matrixSlotCell,slotEligibility,matchesMatrixOutcome:outcomeOk,lmsQuestionPerformance,verifiedQuestionRank};
 });

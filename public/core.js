@@ -33,17 +33,24 @@
   function sourceTemplateRequired(grade,period){return [8,10].includes(Number(grade))&&['GK1','CK1','GK2','CK2'].includes(period);}
   function templateBlocked(t){return Boolean(t?.unsupported);}
   // Đối chiếu ma trận khi chọn câu: mỗi ô (bài, dạng, mức độ) cần bao nhiêu câu, đã chọn bao nhiêu, ngân hàng còn bao nhiêu câu đã duyệt.
-  function matrixCellCoverage(rows,selected,bank,multiplier){
-    const m=Number(multiplier)||1,cells=new Map(),key=q=>[q.lesson_code,q.type,q.level].join('|');
-    (rows||[]).forEach(r=>{const k=key(r),c=cells.get(k)||{lesson_code:r.lesson_code,type:r.type,level:r.level,need:0,selected:0,available:0};c.need+=Number(r.count||0)*m;cells.set(k,c);});
-    let outside=0;
-    (selected||[]).forEach(q=>{const c=cells.get(key(q));if(c)c.selected+=1;else outside+=1;});
-    (bank||[]).forEach(q=>{const c=cells.get(key(q));if(c&&q.review_status==='approved')c.available+=1;});
-    const list=[...cells.values()].map(c=>({...c,short:Math.max(0,c.need-c.selected),bankShort:Math.max(0,c.need-c.available)}));
-    return {cells:list,outside,need:list.reduce((n,c)=>n+c.need,0),selected:list.reduce((n,c)=>n+c.selected,0)};
+  function matrixCellCoverage(rows,selected,bank,multiplier,ppct){
+    const m=Number(multiplier)||1,cells=new Map(),matched=new Set();
+    for(const r of rows||[]){
+      const key=JSON.stringify([r.lesson_code,r.type,r.level,r.ppct_outcome_id,r.outcomes,r.outcome_mode]);
+      if(!cells.has(key))cells.set(key,{...r,need:0});
+      cells.get(key).need+=Number(r.count||0)*m;
+    }
+    const list=[...cells.values()].map(c=>{
+      const eligible=cellEligibility(c,selected,ppct).eligible;
+      const inside=eligible.filter(q=>!matched.has(q.id)).slice(0,c.need);
+      inside.forEach(q=>matched.add(q.id));
+      const available=cellEligibility(c,bank,ppct).counts.eligible;
+      return {...c,selected:inside.length,available,short:Math.max(0,c.need-inside.length),
+        bankShort:Math.max(0,c.need-available)};
+    });
+    return {cells:list,outside:(selected||[]).length-matched.size,need:list.reduce((n,c)=>n+c.need,0),selected:matched.size};
   }
-  // Ô ma trận (bài, dạng, mức độ[, YCCĐ]) có chứa câu q không.
-  function cellMatches(cell,q){return q.lesson_code===cell.lesson_code&&q.type===cell.type&&q.level===cell.level&&(!(cell.outcomes||[]).length||cell.outcomes.includes(q.learning_outcome));}
+  function cellMatches(cell,q,ppct,opts){return cellEligibility(cell,[q],ppct,opts).counts.eligible===1;}
   // Chia tổng số câu đề cương cho các ô theo tỉ lệ số câu của ô (phần dư lớn nhất), không vượt số câu ngân hàng có.
     // Chia số câu đề cương cho các ô theo số câu trắc nghiệm (MC) và tự luận (ES) từng bài.
   function distributeCountsByLesson(cells, lessonCounts) {
@@ -1550,6 +1557,81 @@ function syncEditedQuestionsFromSheet(sheet,record){
     return 'core';
   }
 
+  const cellText = value => typeof value==='string' && Boolean(value.trim());
+  const cellNorm = value => String(value??'').normalize('NFC').trim().toLowerCase().replace(/\s+/g,' ');
+  const cellSubject = value => cellNorm(value||'Tin học');
+  const cellLessonCode = value => cellNorm(value).replace(/^bài\s*/,'b').replace(/\s+/g,'').replace(/^b0+(\d)/,'b$1');
+  const cellLevel = value => ({'nhận biết':'biết','thông hiểu':'hiểu','vận dụng thấp':'vận dụng',vd:'vận dụng',vdc:'vận dụng cao'}[cellNorm(value)]||cellNorm(value));
+  function cellQuestionKey(q) {
+    const key=questionKeys(q).stem;
+    return key.slice(key.indexOf('\u0002')+1);
+  }
+  function technicalQuestion(q) {
+    if(!q||!cellText(q.id)||!cellText(q.question))return false;
+    if(q.type==='MC')return Array.isArray(q.options)&&q.options.length===4&&q.options.every(cellText)&&
+      new Set(q.options.map(cellNorm)).size===4&&Number.isInteger(q.correct)&&q.correct>=0&&q.correct<4;
+    if(q.type==='YN')return Array.isArray(q.statements)&&q.statements.length===4&&
+      q.statements.every(s=>cellText(s?.text)&&typeof s.correct==='boolean')&&new Set(q.statements.map(s=>cellNorm(s.text))).size===4;
+    if(q.type==='SHORT')return ['short_answer','correct_answer','answer'].some(k=>cellText(q[k])||typeof q[k]==='number'&&Number.isFinite(q[k]));
+    return q.type==='ES'&&Array.isArray(q.rubric)&&q.rubric.length>0&&q.rubric.every(r=>cellText(r?.criterion)&&
+      (typeof r.points==='number'||cellText(r.points))&&Number.isFinite(Number(r.points))&&Number(r.points)>0);
+  }
+
+  function cellOutcomeMatches(cell,q,lesson){
+    const outcomes=Array.isArray(cell.outcomes)?cell.outcomes.filter(cellText):[];
+    if(!lesson)return !cell.ppct_outcome_id&&!cell.outcome_id&&(!outcomes.length||outcomes.some(value=>cellNorm(value)===cellNorm(q.learning_outcome)));
+    const got=resolveOutcome(lesson,{id:q.learning_outcome_id,text:q.learning_outcome});
+    if(!got)return false;
+    if(cell.outcome_mode==='any'||cell.any_outcome)return true;
+    if(cell.ppct_outcome_id||cell.outcome_id||Number.isInteger(cell.ppct_outcome_index)||Number.isInteger(cell.outcome_index)){
+      const want=matrixRequirementOutcome(lesson,{...cell,ppct_outcome_id:cell.ppct_outcome_id||cell.outcome_id,
+        ppct_outcome_index:cell.ppct_outcome_index??cell.outcome_index});
+      return Boolean(want&&want.id===got.id);
+    }
+    if(outcomes.length)return outcomes.some(value=>resolveOutcome(lesson,{text:value})?.id===got.id);
+    if(cell.outcome)return resolveOutcome(lesson,{text:cell.outcome})?.id===got.id;
+    return true;
+  }
+
+  function cellEligibility(cell,bank,ppct,opts={}){
+    const source=Array.isArray(bank)?bank:bank?.questions||[];
+    const lessons=Array.isArray(ppct)?ppct:ppct?.lessons||[];
+    const refs=(Array.isArray(cell.requirements)&&cell.requirements.length?cell.requirements:[cell]).map(r=>{
+      const code=r.lesson_code||cell.lesson_code;
+      const level=r.level||cell.level;
+      const lesson=lessons.find(l=>(!cell.grade||Number(l.grade)===Number(cell.grade))&&
+        cellSubject(l.subject_name)===cellSubject(cell.subject_name)&&cellLessonCode(l.lesson_code)===cellLessonCode(code));
+      return {r,code,level,lesson};
+    });
+    const eligible=[], rejected=[], by_reason={};
+    const ids=new Set(),stems=new Set();
+    const type=cell.type||cell.kind;
+    const eligibleStatus=opts.status||'approved';
+    for(const q of source){
+      if(!q)continue;
+      const id=q.id||'';
+      const stem=cellQuestionKey(q);
+      let reason='';
+      if(eligibleStatus==='unapproved'?!['draft','pending_review','needs_review','content_checked'].includes(q.review_status):q.review_status!==eligibleStatus)reason='chua_duyet';
+      else if((cell.grade&&Number(q.grade)!==Number(cell.grade))||(cell.subject_name&&cellSubject(q.subject_name)!==cellSubject(cell.subject_name)))reason='sai_khoi_mon';
+      else if(type&&q.type!==type)reason='sai_dang';
+      else if(refs.some(ref=>ref.code&&cellLessonCode(q.lesson_code)!==cellLessonCode(ref.code)))reason='sai_bai';
+      else if(refs.some(ref=>ref.level&&cellLevel(q.level)!==cellLevel(ref.level)))reason='sai_muc_do';
+      else {
+        const missing=opts.flexible?null:refs.find(ref=>!cellOutcomeMatches(ref.r,q,ref.lesson));
+        if(missing){
+          const outcome=resolveOutcome(missing.lesson,{id:q.learning_outcome_id,text:q.learning_outcome});
+          reason=outcome?'le_yccd':q.learning_outcome_id?'khong_khop_ma_yccd':'khong_khop_chu_yccd';
+        }else if(!technicalQuestion(q))reason='thieu_noi_dung_ky_thuat';
+        else if(ids.has(id)||stems.has(stem))reason='trung_cau';
+      }
+      if(reason){rejected.push({id,reason});by_reason[reason]=(by_reason[reason]||0)+1;continue;}
+      eligible.push(q);
+      ids.add(id);stems.add(stem);
+    }
+    return {eligible,rejected,counts:{needed:Number(cell.need??cell.count??0),eligible:eligible.length,by_reason}};
+  }
+
   function matrixAssessmentLessonCodes(matrix) {
     const requirements = Array.isArray(matrix?.requirements) ? matrix.requirements : [];
     const slots = Array.isArray(matrix?.slots) ? matrix.slots : [];
@@ -1565,6 +1647,6 @@ function syncEditedQuestionsFromSheet(sheet,record){
     return codes;
   }
 
-  const api={matrixRequirementOutcome,matrixAssessmentLessonCodes,ppctLessonSection,formatDateTime,createdAtOf,inAppBrowserName,syncOutcomeIds,normalizeOutcomeIds,questionKeys,questionRelation,RELATION_LABELS,textSimilarity,questionBigrams,VI_STOPWORDS,parsePrerequisite,detectPrerequisiteCycle,requiredRevisionCount,computeRevisionPlan,outcomeIdPrefix,lessonOutcomeIds,assignOutcomeIds,resolveOutcome,suggestOutcomes,kyStepperModel,dossierStatus,permutationAnswerKey,questionQualityWarnings,questionTextBlocks,questionTextHtml,insertQuestionTemplate,levelAfterTypeChange,cognitiveLevels,levelOptions,examDraftKey,cleanExamDraft,saveExamDraft,loadExamDraft,screenGuide,SCREEN_GUIDES,reviewFiltersForCell,nextKttxNumber,convertKttxScoreTo10,examStatusOf,examActions,examEditable,reviewQueue,reviewStatusOf,reviewKeyAction,stepIndex,checklistMissing,reviewProgress,mcExplanations,shortAnswerOf,syncEditedQuestionsFromSheet,scopedUrl,contextGrades,courseLessons,normalize,jsonHeaders,formatStoragePrefix,filterQuestions,blueprintSummary,matrixCellCoverage,cellMatches,distributeCountsByLesson,distributeCounts,sourceTemplateRequired,templateBlocked,revisionIds,escapeHtml,DocFormatter,uiConfirm,uiPrompt,uiMultiPrompt};
+  const api={cellLessonCode,cellLevel,cellEligibility,cellQuestionKey,cellOutcomeMatches,technicalQuestion,matrixRequirementOutcome,matrixAssessmentLessonCodes,ppctLessonSection,formatDateTime,createdAtOf,inAppBrowserName,syncOutcomeIds,normalizeOutcomeIds,questionKeys,questionRelation,RELATION_LABELS,textSimilarity,questionBigrams,VI_STOPWORDS,parsePrerequisite,detectPrerequisiteCycle,requiredRevisionCount,computeRevisionPlan,outcomeIdPrefix,lessonOutcomeIds,assignOutcomeIds,resolveOutcome,suggestOutcomes,kyStepperModel,dossierStatus,permutationAnswerKey,questionQualityWarnings,questionTextBlocks,questionTextHtml,insertQuestionTemplate,levelAfterTypeChange,cognitiveLevels,levelOptions,examDraftKey,cleanExamDraft,saveExamDraft,loadExamDraft,screenGuide,SCREEN_GUIDES,reviewFiltersForCell,nextKttxNumber,convertKttxScoreTo10,examStatusOf,examActions,examEditable,reviewQueue,reviewStatusOf,reviewKeyAction,stepIndex,checklistMissing,reviewProgress,mcExplanations,shortAnswerOf,syncEditedQuestionsFromSheet,scopedUrl,contextGrades,courseLessons,normalize,jsonHeaders,formatStoragePrefix,filterQuestions,blueprintSummary,matrixCellCoverage,cellMatches,distributeCountsByLesson,distributeCounts,sourceTemplateRequired,templateBlocked,revisionIds,escapeHtml,DocFormatter,uiConfirm,uiPrompt,uiMultiPrompt};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else{root.BankCore=api;root.DocFormatter=DocFormatter;root.uiConfirm=uiConfirm;root.uiPrompt=uiPrompt;root.uiMultiPrompt=uiMultiPrompt;}
 })(typeof window!=='undefined'?window:globalThis);

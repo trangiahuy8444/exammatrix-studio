@@ -157,55 +157,17 @@
   const normLesson=c=>String(c||'').trim().toUpperCase().replace(/^BÀI\s*/i,'B').replace(/\s+/g,'').replace(/^B0+(\d)/,'B$1');
   const normLevel=lv=>({'nhận biết':'Biết','biết':'Biết','thông hiểu':'Hiểu','hiểu':'Hiểu','vận dụng':'Vận dụng','vận dụng thấp':'Vận dụng','vd':'Vận dụng','vận dụng cao':'Vận dụng cao','vdc':'Vận dụng cao'}[String(lv||'').trim().toLowerCase()]||String(lv||'').trim());
   const normText=s=>String(s||'').normalize('NFC').trim().toLowerCase().replace(/\s+/g,' ');
-  const flexTechnical=q=>{
-   if(!q||typeof q!=='object'||q.review_status==='archived'||!String(q.id||'').trim()||!String(q.question||'').trim())return false;
-   const t=String(q.type||'').trim().toUpperCase();
-   if(t==='MC'){const corr=Number(q.correct);return Array.isArray(q.options)&&q.options.length>=2&&Number.isInteger(corr)&&corr>=0&&corr<q.options.length;}
-   if(t==='SHORT')return String(q.short_answer??'').trim().length>0||String(q.question||'').trim().length>0;
-   return t==='ES'||t==='YN';
-  };
-  const buildFlexibleSlots=(matrix,bankQuestions,ppctData)=>{
-   const mSubj=normSubj(matrix.subject_name||subject);
-   return clone({
-    matrix,
-    slots:(matrix.slots||[]).map(slot=>{
-     const reqs=(slot.parts||[]).map(pt=>(matrix.requirements||[]).find(r=>r.id===pt.requirement_id)).filter(Boolean);
-     const slotKind=String(slot.kind||'').trim().toUpperCase();
-     const baseMatches=(bankQuestions||[]).filter(q=>flexTechnical(q)&&Number(q.grade)===Number(matrix.grade)&&normSubj(q.subject_name)===mSubj&&String(q.type||'').trim().toUpperCase()===slotKind);
-     const matchesPart=(q,pt)=>{
-      const r=(matrix.requirements||[]).find(x=>x.id===pt.requirement_id);
-      return r&&normLesson(q.lesson_code)===normLesson(r.lesson_code)&&normLevel(q.level)===normLevel(r.level);
-     };
-     const parts=slot.parts||[];
-     let matches=baseMatches.filter(q=>parts.every(pt=>matchesPart(q,pt)));
-     if(!matches.length&&parts.length>1){
-      matches=baseMatches.filter(q=>parts.some(pt=>matchesPart(q,pt)));
-     }
-     const reqOutcomeEntries=reqs.map(r=>{
-      const les=(ppctData?.lessons||[]).find(l=>Number(l.grade)===Number(matrix.grade)&&normSubj(l.subject_name)===mSubj&&normLesson(l.lesson_code)===normLesson(r.lesson_code));
-      return {r,les};
-     });
-     const isExactOutcome=q=>reqOutcomeEntries.length===parts.length&&parts.length>0&&reqOutcomeEntries.every(({r,les})=>
-      les&&normLesson(q.lesson_code)===normLesson(r.lesson_code)&&engine.matchesMatrixOutcome(q,r,les));
-     const exactSet=new Set(matches.filter(isExactOutcome).map(q=>q.id));
-     const rankOf=q=>(exactSet.has(q.id)?2:0)+(q.review_status==='approved'?1:0);
-     const sorted=matches.slice().sort((a,b)=>rankOf(b)-rankOf(a));
-     const seenIds=new Set(),seenTexts=new Set(),candidates=[],exactOutcomeIds=[];
-     for(const q of sorted){
-      const qt=normText(q.question);
-      if(seenIds.has(q.id)||seenTexts.has(qt))continue;
-      seenIds.add(q.id);seenTexts.add(qt);
-      if(exactSet.has(q.id))exactOutcomeIds.push(q.id);
-      candidates.push({
-       ...clone(q),
-       content_hash:q.content_hash||engine.jsonDigest?.({question:q.question,options:q.options,correct:q.correct,rubric:q.rubric})||q.id,
-       recently_used:Array.isArray(q.recently_used)?clone(q.recently_used):[]
-      });
-     }
-     return {slot:clone(slot),requirements:clone(reqs),candidates,exact_outcome_ids:exactOutcomeIds};
-    })
-   }).slots;
-  };
+  const C=root.BankCore||(typeof require==='function'?require('./core.js'):null);
+  const buildFlexibleSlots=(matrix,bankQuestions,ppctData)=>(matrix.slots||[]).map(slot=>{
+   const cell=engine.matrixSlotCell(matrix,slot);
+   const exact=engine.slotEligibility(matrix,slot,bankQuestions,ppctData).eligible;
+   const exactIds=new Set(exact.map(q=>q.id));
+   const ordered=[...exact,...bankQuestions.filter(q=>!exactIds.has(q.id))];
+   const available=engine.slotEligibility(matrix,slot,ordered,ppctData,{flexible:true}).eligible;
+   return {slot:clone(slot),requirements:clone(cell.requirements),
+    candidates:available.map(q=>({...clone(q),content_hash:engine.contentHash(q),recently_used:clone(q.recently_used||[])})),
+    exact_outcome_ids:exact.map(q=>q.id)};
+  });
   const assignFlexibleSlots=(flexSlots,opts={})=>{
    if(flexSlots.length>500)fail('Vượt giới hạn 500 vị trí câu hỏi.');
    const revQs=Array.isArray(opts.revision?.questions)?opts.revision.questions:[];
@@ -289,7 +251,7 @@
      if(++attempts>100000)return false;
      const item=items[pos];
      for(const q of item.pool){
-      const qt=normText(q.question);
+      const qt=C.cellQuestionKey(q);
       if(usedIds.has(q.id)||(qt&&usedTexts.has(qt)))continue;
       usedIds.add(q.id);
       if(qt)usedTexts.add(qt);
@@ -310,7 +272,7 @@
    if(flexible)return flexible;
    const gIds=new Set(),gTexts=new Set(),gAssigned=new Array(flexSlots.length);
    for(const item of ordered){
-    const found=item.pool.find(q=>{const qt=normText(q.question);return !gIds.has(q.id)&&!(qt&&gTexts.has(qt));});
+    const found=item.pool.find(q=>{const qt=C.cellQuestionKey(q);return !gIds.has(q.id)&&!(qt&&gTexts.has(qt));});
     if(found){gIds.add(found.id);const qt=normText(found.question);if(qt)gTexts.add(qt);gAssigned[item.idx]=found;}
    }
    const kindLabels={MC:'TN',YN:'Đ/S',SHORT:'TLN',ES:'TL'};
@@ -336,29 +298,18 @@
     if(!r||!Number.isInteger(cnt)||cnt<1||cnt>500||!(pts>0)||!['MC','YN','SHORT','ES'].includes(kind)||!lv){
      fail('Phân bố câu hỏi không hợp lệ.');
     }
-    const matches=(bankQuestions||[]).filter(q=>
-     flexTechnical(q)&&Number(q.grade)===Number(grade)&&normSubj(q.subject_name)===mSubj&&
-     normLesson(q.lesson_code)===normLesson(r.lesson_code)&&String(q.type||'').trim().toUpperCase()===kind&&
-     normLevel(q.level)===lv
-    ).sort((a,b)=>(b.review_status==='approved'?1:0)-(a.review_status==='approved'?1:0));
-    const seenIds=new Set(),seenTexts=new Set(),candidates=[];
-    for(const q of matches){
-     const qt=normText(q.question);
-     if(seenIds.has(q.id)||seenTexts.has(qt))continue;
-     seenIds.add(q.id);seenTexts.add(qt);
-     candidates.push({
-      ...clone(q),
-      content_hash:q.content_hash||engine.jsonDigest?.({question:q.question,options:q.options,correct:q.correct,rubric:q.rubric})||q.id,
-      recently_used:Array.isArray(q.recently_used)?clone(q.recently_used):[]
-     });
-    }
+    const cell={lesson_code:r.lesson_code,type:kind,level:lv,grade,subject_name:subj,outcomes:r.outcomes||[]};
+    const exact=C.cellEligibility(cell,bankQuestions,ppct).eligible;
+    const exactIds=new Set(exact.map(q=>q.id));
+    const candidates=C.cellEligibility(cell,[...exact,...bankQuestions.filter(q=>!exactIds.has(q.id))],ppct,{flexible:true}).eligible
+      .map(q=>({...clone(q),content_hash:engine.contentHash(q),recently_used:clone(q.recently_used||[])}));
     for(let i=0;i<cnt;i++){
      const num=slots.filter(s=>s.slot.kind===kind).length+1;
      slots.push({
       slot:{id:'BP-'+index+'-'+i,kind,number:num,parts:[{id:'BP-P-'+index+'-'+i,points:pts}]},
       requirements:[],
-      candidates,
-      cell:{lesson_code:r.lesson_code,type:kind,level:lv,outcomes:Array.isArray(r.outcomes)?clone(r.outcomes):[]}
+      candidates,exact_outcome_ids:exact.map(q=>q.id),
+      cell
      });
     }
     total+=cnt*pts;
@@ -611,7 +562,7 @@
     g.need++;
     g.points.push((s?.parts||[]).reduce((sum,pt)=>sum+Number(pt.points||0),0));
     for(const q of (entry.candidates||[])){
-     const qt=normText(q.question);
+     const qt=C.cellQuestionKey(q);
      if(!g.seenPool.has(q.id)&&!(qt&&g.seenText.has(qt))){
       g.seenPool.add(q.id);if(qt)g.seenText.add(qt);
       g.pool.push(q);
@@ -690,7 +641,7 @@
     const picked=[];
     for(const q of sortedPool){
      if(picked.length>=req)break;
-     const qt=normText(q.question);
+     const qt=C.cellQuestionKey(q);
      if(chosenSet.has(q.id)||(qt&&chosenTexts.has(qt)))continue;
      chosenSet.add(q.id);if(qt)chosenTexts.add(qt);
      chosenIds.push(q.id);picked.push(q.id);
@@ -1370,7 +1321,7 @@
      }
      const cand=(entry.candidates||[]).find(q=>q.id===pl.question_id);
      if(!cand)fail('Câu được chọn không khớp khối, môn, bài, dạng hoặc mức độ trong ma trận.');
-     const qt=normText(cand.question);
+     const qt=C.cellQuestionKey(cand);
      if(seenIds.has(cand.id)||(qt&&seenTexts.has(qt)))fail('Không được lặp câu trong một đề.');
      seenIds.add(cand.id);if(qt)seenTexts.add(qt);
      pickedQuestions.push(cand);

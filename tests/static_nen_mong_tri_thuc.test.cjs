@@ -55,7 +55,7 @@ test('Đồ thị nối theo mã: câu có chữ YCCĐ cũ nhưng đúng mã v�
   assert.equal(g.match('cau:Q2', 'danh_gia', 'yccd:TIN9-B1-YC1')[0]?.props.theo, 'chu');
   assert.equal(g.match('matran:M2D', 'can_cu', 'yccd:TIN9-B1-YC2').length, 1, 'Yêu cầu ma trận nối theo mã, bỏ qua chỉ số sai');
   const cells = KG.matrixCells(g, 'M2D');
-  assert.deepEqual(cells.map(c => [c.lesson_code, c.level, c.kind, c.need, c.approved, c.short]), [['B1', 'Biết', 'MC', 5, 3, 2]]);
+  assert.deepEqual(cells.map(c => [c.lesson_code, c.level, c.kind, c.need, c.approved, c.short]), [['B1', 'Biết', 'MC', 5, 2, 3]]);
   const issue = KG.validateGraph(g).find(i => i.question_id === 'Q3');
   assert.equal(issue.code, 'cau_khong_yccd');
   assert.equal(issue.suggestions[0].id, 'TIN9-B1-YC1', 'Gợi ý YCCĐ gần nhất cho câu gõ sai chữ');

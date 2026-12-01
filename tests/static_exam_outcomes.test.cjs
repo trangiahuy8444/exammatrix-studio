@@ -20,10 +20,10 @@ test('đề linh hoạt vẫn chọn các câu khớp YCCĐ khi đề cương ch
  assert.equal(exam.verification.legacy.errors.some(e=>e.code==='revision_criterion'),true);
 });
 
-test('câu nháp thiếu YCCĐ giữ nguyên và báo rõ YCCĐ của ô, đề cương là lỗi riêng',async()=>{
+test('bản nháp có câu thiếu YCCĐ giữ nguyên và báo rõ YCCĐ của ô, đề cương là lỗi riêng',async()=>{
  const data=fixture();
  data.matrices[0].status='locked';
- data.bank.questions=data.bank.questions.slice(0,2).map(q=>({...q,learning_outcome:'',review_status:'draft'}));
+ data.bank.questions=data.bank.questions.slice(0,2).map(q=>({...q,learning_outcome:'',review_status:'approved'}));
  const {response:{exam}}=await api.handle('/api/exams/generate',payload,data,env);
  assert.equal(exam.questions.every(q=>!q.learning_outcome),true);
  const errors=exam.verification.legacy.errors;

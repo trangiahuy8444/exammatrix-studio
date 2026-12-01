@@ -67,3 +67,8 @@ Cột Chọn và Kiểm định là kiểm tra một câu cho ô, còn Kiểm đ
  | CD5_B3 | ES | Vận dụng | TIN10-CD5_B3-YC1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 Dùng `node scripts/doi_soat_o_ma_tran.cjs <JSON đã làm sạch> <mã ma trận>` để xem đầy đủ lý do gắn với từng mã câu. Dấu “—” chỉ ô không ghép được với kết quả nguồn tương ứng.
+
+## Đối soát lại sau Bước 2
+
+- Cả hai bản sao lưu vẫn cho cùng kết quả. Khối 9 có 22/22 ô cho cùng số ứng viên ở cả 9 chỗ theo chế độ chính thức. Riêng B6 cần 1 vị trí, cả 9 chỗ cùng báo 0 và bộ lọc linh hoạt trả về 10 câu của YC1 khi cho phép nới YCCĐ. Không có yêu cầu hay câu hỏi nào được đổi trong dữ liệu.
+- Khối 10 có 18/21 ô đối chiếu đủ 9 chỗ, với số ứng viên trùng nhau. Ba dòng Đúng/Sai không có bản ghi tương ứng ở bảng Sức khỏe và Báo thiếu để đối chiếu theo từng dòng. Bộ kiểm tra khóa vẫn báo `elective_in_periodic`. Kết quả khóa của khối 10 chưa đạt.

@@ -238,8 +238,8 @@ async function main() {
   const strictS1Ids = new Set(candRes.response.slots[0].candidates.map(c => c.id));
   assert.equal(strictS1Ids.has('Q-LEGACY-BAI1'), false, 'Luồng chặt vẫn phải loại câu nháp Bài 1 Nhận biết');
   const s1CandIds = new Set(candRes.response.flexible_slots[0].candidates.map(c => c.id));
-  assert.ok(s1CandIds.has('Q-VAR-B01'), 'Luồng linh hoạt phải nhận câu có mã bài B01 cho ô B1');
-  assert.ok(s1CandIds.has('Q-LEGACY-BAI1'), 'Luồng linh hoạt phải nhận câu nháp mã Bài 1 mức Nhận biết');
+  assert.equal(s1CandIds.has('Q-VAR-B01'),true,'Luồng linh hoạt nhận B01 đã duyệt tương đương B1');
+  assert.equal(s1CandIds.has('Q-LEGACY-BAI1'),false,'Luồng linh hoạt loại câu nháp mã Bài 1');
 
   // Bước 4: Tự bốc ngẫu nhiên Đề cương theo từng dạng (Trắc nghiệm + Tự luận) & lưu với độ tương đồng 70%
   const proposeA = await api.handle('/api/revisions/propose', {

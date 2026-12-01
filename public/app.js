@@ -4387,28 +4387,17 @@ function bindLessonPickerInputs(prefix, targetObj) {
   });
 }
 
+function examCellEligibility(g,cell,bank,flexible=false){
+ return C.cellEligibility({...cell,grade:Number(g),subject_name:subject()},bank,store.bank?.ppct,{flexible});
+}
 function revAvailByType(g,cells,tp,flex){
- const targetCells=cells.filter(c=>String(c.type||'').toUpperCase()===tp);
- if(!targetCells.length)return 0;
- const seen=new Set();let total=0;
- questions().forEach(q=>{
-  if(!q||q.review_status==='archived'||!String(q.question||'').trim()||Number(q.grade)!==Number(g))return;
-  if(String(q.type||'').trim().toUpperCase()!==tp)return;
-  if(!flex&&q.review_status!=='approved')return;
-  const matches=targetCells.some(c=>flex
-   ?(examNormLesson(q.lesson_code)===examNormLesson(c.lesson_code)&&examNormLevel(q.level)===examNormLevel(c.level))
-   :C.cellMatches(c,q));
-  if(!matches)return;
-  const qt=String(q.question||'').normalize('NFC').trim().toLowerCase().replace(/\s+/g,' ');
-  if(seen.has(qt))return;
-  seen.add(qt);total++;
- });
- return total;
+ const bank=questions();
+ const patterns=cells.filter(c=>c.type===tp);
+ const ids=new Set(patterns.flatMap(c=>examCellEligibility(g,c,bank,flex).eligible.map(q=>q.id)));
+ return examCellEligibility(g,{type:tp},bank.filter(q=>ids.has(q.id)),true).counts.eligible;
 }
 function revCellPickedCount(g,c,qs,flex){
- return qs.filter(q=>flex
-  ?(Number(q.grade)===Number(g)&&examNormLesson(q.lesson_code)===examNormLesson(c.lesson_code)&&String(q.type||'').toUpperCase()===String(c.type||'').toUpperCase()&&examNormLevel(q.level)===examNormLevel(c.level))
-  :C.cellMatches(c,q)).length;
+ return examCellEligibility(g,c,qs,flex).counts.eligible;
 }
 function revisionMatrixPanel(g,qs){
  const sources=revisionMatrixSources(g);
@@ -4423,14 +4412,14 @@ function revisionMatrixPanel(g,qs){
  const approvedGradeQs=gradeQs.filter(q=>q.review_status==='approved').length;
  const strictShort=cells.some(c=>c.available<c.need);
  if(!store.revFlexibleUserSet){
-  store.revFlexibleMode=Boolean(strictShort&&gradeQs.length>0);
+  store.revFlexibleMode=false;
  }
  const flex=Boolean(store.revFlexibleMode);
  const capOf=c=>flex?flexCountForCell(g,c.lesson_code,c.type,c.level):c.available;
  const count=c=>store.revCounts[c.key]??defaultRevCount(c,capOf(c));
  const total=cells.reduce((n,c)=>n+count(c),0);
  const picked=c=>revCellPickedCount(g,c,qs,flex);
- const inMatrix=qs.filter(q=>cells.some(c=>flex?(Number(q.grade)===Number(g)&&examNormLesson(q.lesson_code)===examNormLesson(c.lesson_code)&&String(q.type||'').toUpperCase()===String(c.type||'').toUpperCase()&&examNormLevel(q.level)===examNormLevel(c.level)):C.cellMatches(c,q))).length;
+ const inMatrix=new Set(cells.flatMap(c=>examCellEligibility(g,c,qs,flex).eligible.map(q=>q.id))).size;
  const displayCells=flex?cells.map(c=>({...c,available:capOf(c)})):cells;
  const isBankSrc=Boolean(src.payload?.from_bank);
  const activeTypes=['MC','YN','SHORT','ES'].filter(tp=>cells.some(c=>String(c.type||'').toUpperCase()===tp));
@@ -4444,9 +4433,9 @@ function revisionMatrixPanel(g,qs){
  const flexSwitchHtml=`<div class="exam-flex-switch${flex?' is-on':''}" style="margin:10px 0">`+
   `<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-weight:600;color:var(--navy)">`+
    `<input type="checkbox" id="rev-flexible-mode"${flex?' checked':''} style="margin-top:3px">`+
-   `<span>Tạo bản nháp linh hoạt (có thể dùng câu chưa duyệt hoặc lệch YCCĐ khi thiếu câu khớp)</span>`+
+   `<span>Tạo bản nháp linh hoạt (chỉ nới YCCĐ, vẫn dùng câu đã duyệt đúng bài, dạng và mức độ)</span>`+
   `</label>`+
-  (strictShort&&gradeQs.length>0?`<p class="small muted" style="margin:6px 0 0 25px">Ngân hàng Khối ${g} hiện có <strong>${gradeQs.length} câu</strong> (${approvedGradeQs} câu đã duyệt). ${flex?'Đã tự bật chế độ linh hoạt để chọn số câu đề cương từ toàn bộ ngân hàng khối.':'Đang tắt: chỉ lấy câu đã duyệt khớp 100% YCCĐ.'}</p>`:'')+
+  (strictShort&&gradeQs.length>0?`<p class="small muted" style="margin:6px 0 0 25px">Ngân hàng Khối ${g} hiện có <strong>${gradeQs.length} câu</strong> (${approvedGradeQs} câu đã duyệt). ${flex?'Đang cho phép YCCĐ khác trong cùng bài, dạng và mức độ.':'Đang tắt: chỉ lấy câu đã duyệt khớp 100% YCCĐ.'}</p>`:'')+
  `</div>`;
  const randomByTypeBox=cells.length?`<div class="callout" style="margin:12px 0;background:#f8fbff;border-color:#93c5fd">`+
   `<strong style="display:block;color:var(--navy);margin-bottom:8px">🎲 Tạo đề cương theo số câu từng dạng (VD: 40 câu trắc nghiệm, 6 câu tự luận)</strong>`+
@@ -5725,21 +5714,9 @@ async function deleteRevision(id){
 }
 function usableMatrices(grade,period){return (store.matrixRecords||[]).filter(m=>inDraftSubject(m)&&m.status==='locked'&&Number(m.grade)===Number(grade)&&(!period||m.exam_type===period));}
 function examSourcePayload(){const d=store.examDraft;return d.matrix_id?{matrix_id:d.matrix_id}:d.template_id?{template_id:d.template_id,blueprint:selectedTemplate()?.rows||[]}:{blueprint:d.blueprint};}
-function examNormLesson(c){return String(c||'').trim().toUpperCase().replace(/^BÀI\s*/i,'B').replace(/\s+/g,'').replace(/^B0+(\d)/,'B$1');}
-function examNormLevel(lv){return ({'nhận biết':'Biết','biết':'Biết','thông hiểu':'Hiểu','hiểu':'Hiểu','vận dụng':'Vận dụng','vận dụng thấp':'Vận dụng','vd':'Vận dụng','vận dụng cao':'Vận dụng cao','vdc':'Vận dụng cao'}[String(lv||'').trim().toLowerCase()]||String(lv||'').trim());}
 function examTypeLabel(t){return ({MC:'Trắc nghiệm',YN:'Đúng/Sai',SHORT:'Trả lời ngắn',ES:'Tự luận'}[String(t||'').toUpperCase()]||t);}
 function flexCountForCell(grade,lessonCode,type,level){
- const g=Number(grade),lc=examNormLesson(lessonCode),tp=String(type||'').trim().toUpperCase(),lv=examNormLevel(level);
- const seen=new Set();let count=0;
- questions().forEach(q=>{
-  if(!q||q.review_status==='archived'||!String(q.question||'').trim())return;
-  if(Number(q.grade)!==g||examNormLesson(q.lesson_code)!==lc||String(q.type||'').trim().toUpperCase()!==tp||examNormLevel(q.level)!==lv)return;
-  if(tp==='MC'&&!(Array.isArray(q.options)&&q.options.length>=2&&Number.isInteger(Number(q.correct))&&Number(q.correct)>=0&&Number(q.correct)<q.options.length))return;
-  const qt=String(q.question||'').normalize('NFC').trim().toLowerCase().replace(/\s+/g,' ');
-  if(seen.has(qt))return;
-  seen.add(qt);count++;
- });
- return count;
+ return examCellEligibility(grade,{lesson_code:lessonCode,type,level},questions(),true).counts.eligible;
 }
 // Ô ma trận do máy chủ tính (đúng nguồn, có YCCĐ và số câu đã duyệt); lưu đệm theo nội dung yêu cầu.
 function ensurePlan(name,payload,rerender){
@@ -6193,7 +6170,7 @@ function renderExams(){
  const gradeQs=questions().filter(q=>q&&q.review_status!=='archived'&&Number(q.grade)===Number(d.grade));
  const approvedGradeQs=gradeQs.filter(q=>q.review_status==='approved').length;
  const unapprovedGradeQs=gradeQs.length-approvedGradeQs;
- const strictCellCount=r=>questions().filter(q=>q&&q.review_status==='approved'&&Number(q.grade)===Number(d.grade)&&q.lesson_code===r.lesson_code&&q.type===r.type&&q.level===r.level).length;
+ const strictCellCount=r=>examCellEligibility(d.grade,r,gradeQs).counts.eligible;
  const strictShort=d.matrix_id?Boolean(plan?.data?.cells?.some(c=>c.available<c.need)):rows.some(r=>strictCellCount(r)<Number(r.count||0));
  let totalNeed=0,readyCount=0;const missingItems=[];
  if(d.matrix_id){
@@ -6227,7 +6204,7 @@ function renderExams(){
  const flexBoxHtml=`<div class="exam-flex-switch${d.flexible_mode?' is-on':''}">`+
   `<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-weight:600;color:var(--navy)">`+
    `<input type="checkbox" id="exam-flexible-mode"${d.flexible_mode?' checked':''} style="margin-top:3px">`+
-   `<span>⚡ Chế độ linh hoạt (dùng cả câu Nháp / Chờ duyệt và khớp theo Bài + Dạng + Mức độ, bỏ qua sai khác câu chữ YCCĐ)</span>`+
+   `<span>Tạo bản nháp linh hoạt (chỉ nới YCCĐ, vẫn dùng câu đã duyệt đúng bài, dạng và mức độ)</span>`+
   `</label>`+
   (strictShort&&gradeQs.length>0?`<p class="small muted" style="margin:6px 0 0 25px">${d.flexible_mode?'Hãy mở Kiểm định để rà từng ô trước khi gửi duyệt.':'Đang thiếu câu đã duyệt khớp YCCĐ. Bổ sung câu theo các ô còn thiếu hoặc chọn tạo bản nháp linh hoạt.'}</p>`:'')+
  `</div>`;

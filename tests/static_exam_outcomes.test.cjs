@@ -49,3 +49,17 @@ test('chốt ô có YCCĐ lấy từ ngân hàng theo đúng mã và chữ thay 
  assert.deepEqual(exam.questions.map(q=>q.id).sort(),['Q3','Q4']);
  assert.equal(exam.verification.legacy.errors.some(e=>e.code==='matrix_cell'),false);
 });
+
+// Đề cương linh hoạt phải ưu tiên câu đúng YCCĐ của ô (như lúc tạo đề), nếu không đề tạo ra sẽ
+// thiếu câu thuộc đề cương dù ngân hàng đủ câu. Trước đây kết quả phụ thuộc mã câu sinh ngẫu nhiên.
+test('đề cương linh hoạt lấy câu đúng YCCĐ trước câu lệch, với mọi mã câu và mã ngẫu nhiên',async()=>{
+ for(const salt of ['a','b','c','d','e','f','g','h']){
+  const data=fixture();
+  data.matrices[0].status='locked';
+  data.bank.ppct.lessons[0].outcomes.push('Phân loại dữ liệu');
+  data.bank.questions=data.bank.questions.slice(0,2).map(q=>({...q,id:q.id+salt}));
+  for(const k of [1,2,3])data.bank.questions.push({...data.bank.questions[0],id:'LECH-'+salt+k,question:'Câu lệch YCCĐ '+k+' '+salt,learning_outcome:'Phân loại dữ liệu'});
+  const {response}=await api.handle('/api/revisions/propose',{...payload,type_counts:{MC:2},seed:'seed-'+salt},data,env);
+  assert.deepEqual(response.question_ids.slice().sort(),['Q1'+salt,'Q2'+salt].sort(),salt);
+ }
+});

@@ -228,6 +228,24 @@
    ['MC','YN','SHORT','ES'].forEach(t=>{const n=flexSlots.filter(e=>String(e.slot?.kind||'').toUpperCase()===t).length;if(n)countsByType[t]=n;});
    const usableTypeCounts=(typeCounts&&typeof typeCounts==='object'&&Object.keys(countsByType).some(t=>typeCounts[t]!=null&&Number.isFinite(Number(typeCounts[t]))&&Number(typeCounts[t])<=countsByType[t]))?typeCounts:null;
    const outsideIdxSet=new Set();
+   // Vị trí nào thật sự lấy được một câu đề cương riêng (ghép cặp tối đa). Vị trí không ghép được
+   // được ưu tiên làm vị trí "ngoài đề cương", để không bỏ phí câu đề cương của vị trí khác.
+   const revMatched=new Set();
+   if(revQs.length){
+    const owner=new Map();
+    const tryAssign=(idx,seen)=>{
+     for(const q of flexSlots[idx].candidates||[]){
+      if(!inRev(q)||seen.has(q.id))continue;
+      seen.add(q.id);
+      const cur=owner.get(q.id);
+      if(cur===undefined||tryAssign(cur,seen)){owner.set(q.id,idx);return true;}
+     }
+     return false;
+    };
+    flexSlots.forEach((_,idx)=>tryAssign(idx,new Set()));
+    owner.forEach(idx=>revMatched.add(idx));
+   }
+   const unmatchedFirst=(a,b)=>(revMatched.has(a.idx)?1:0)-(revMatched.has(b.idx)?1:0);
    const coreLib=root.BankCore||(typeof require==='function'?require('./core.js'):null);
    if(revQs.length&&(usableTypeCounts||hasTypeTargets||overallOpt!=null)&&coreLib&&typeof coreLib.computeRevisionPlan==='function'){
     const lvRank=lv=>({'Vận dụng cao':4,'Vận dụng':3,'Hiểu':2,'Biết':1}[normLevel(lv)]||0);
@@ -243,7 +261,7 @@
       if(!cands.some(q=>!inRev(q)))return null;
       const srcCell=(entry.requirements&&entry.requirements[0])||entry.cell||{};
       return {idx,lv:lvRank(srcCell.level)};
-     }).filter(Boolean).sort((a,b)=>(b.lv-a.lv)||(b.idx-a.idx));
+     }).filter(Boolean).sort((a,b)=>unmatchedFirst(a,b)||(b.lv-a.lv)||(b.idx-a.idx));
      outCandidatesT.slice(0,diffT).forEach(x=>outsideIdxSet.add(x.idx));
     });
    }else{
@@ -257,7 +275,7 @@
       if(!cands.some(q=>!inRev(q)))return null;
       const srcCell=(entry.requirements&&entry.requirements[0])||entry.cell||{};
       return {idx,lv:lvRank(srcCell.level),kr:kindRank(entry.slot?.kind)};
-     }).filter(Boolean).sort((a,b)=>(b.lv-a.lv)||(b.kr-a.kr)||(b.idx-a.idx));
+     }).filter(Boolean).sort((a,b)=>unmatchedFirst(a,b)||(b.lv-a.lv)||(b.kr-a.kr)||(b.idx-a.idx));
      outCandidates.slice(0,diffCount).forEach(x=>outsideIdxSet.add(x.idx));
     }
    }
@@ -302,11 +320,35 @@
     }
     return backtrack(0)?chosen:null;
    }
+   // Ghép cặp tối đa (Kuhn) giữa vị trí cần lấy từ đề cương và câu đề cương trong nhóm ứng viên,
+   // rồi đưa câu được ghép lên đầu nhóm. Chọn tham lam theo thứ tự có thể để hai vị trí tranh nhau
+   // một câu đề cương, làm tỉ lệ trùng đề cương thấp hơn mức đặt dù ngân hàng đủ câu.
+   function pinRevision(items){
+    if(!revQs.length)return items;
+    const want=items.filter(item=>!outsideIdxSet.has(item.idx));
+    const owner=new Map();
+    const tryAssign=(item,seen)=>{
+     for(const q of item.pool){
+      if(!inRev(q)||seen.has(q.id))continue;
+      seen.add(q.id);
+      const cur=owner.get(q.id);
+      if(!cur||tryAssign(cur,seen)){owner.set(q.id,item);return true;}
+     }
+     return false;
+    };
+    want.forEach(item=>tryAssign(item,new Set()));
+    const pinned=new Map([...owner].map(([qid,item])=>[item.idx,qid]));
+    return items.map(item=>{
+     const qid=pinned.get(item.idx);if(!qid)return item;
+     const q=item.pool.find(x=>x.id===qid);
+     return {...item,pool:[q,...item.pool.filter(x=>x.id!==qid)]};
+    });
+   }
    // Tìm cách xếp trọn đề đúng YCCĐ trước, kể cả khi phải đổi câu thuộc đề cương.
-   const exact=search(ordered.map(item=>({...item,pool:item.exactPool})).sort(byScarcity));
+   const exact=search(pinRevision(ordered.map(item=>({...item,pool:item.exactPool}))).sort(byScarcity));
    if(exact)return exact;
    ordered.sort((a,b)=>(a.exactPool.length||a.pool.length)-(b.exactPool.length||b.pool.length)||byScarcity(a,b));
-   const flexible=search(ordered);
+   const flexible=search(pinRevision(ordered));
    if(flexible)return flexible;
    const gIds=new Set(),gTexts=new Set(),gAssigned=new Array(flexSlots.length);
    for(const item of ordered){
@@ -701,7 +743,11 @@
    const chosenIds=[],chosenSet=new Set(),chosenTexts=new Set();
    const cellsOut=groups.map(g=>{
     const req=reqMap.get(g.key)||0;
-    const sortedPool=[...g.pool].sort((a,b)=>hashPick(a,g.key).localeCompare(hashPick(b,g.key)));
+    // Câu đúng YCCĐ của ô lên trước (cùng quy tắc tạo đề: ưu tiên đúng YCCĐ), để đề cương không gom
+    // câu lệch YCCĐ mà lúc tạo đề không dùng được, làm tụt tỉ lệ câu thuộc đề cương.
+    const wanted=new Set((g.outcomes||[]).map(o=>normText(o)).filter(Boolean));
+    const fits=q=>!wanted.size||wanted.has(normText(q.learning_outcome))?1:0;
+    const sortedPool=[...g.pool].sort((a,b)=>(fits(b)-fits(a))||hashPick(a,g.key).localeCompare(hashPick(b,g.key)));
     const picked=[];
     for(const q of sortedPool){
      if(picked.length>=req)break;

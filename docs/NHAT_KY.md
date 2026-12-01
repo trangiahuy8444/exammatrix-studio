@@ -1,3 +1,9 @@
+## 01/12/2026 — Đề cương linh hoạt ưu tiên câu đúng YCCĐ; hết lỗi ngẫu nhiên của kiểm thử luồng giáo viên
+
+- `e2e_teacher_workflow` lỗi khoảng một nửa số lần (kể cả trên `main` cũ): đề chỉ có 5/8 câu thuộc đề cương, dưới mức 70%. Nguyên nhân: đề cương linh hoạt (`/api/revisions/propose`, `flexible`) bốc câu theo mã ngẫu nhiên, có thể lấy câu lệch YCCĐ của ô; lúc tạo đề, phần mềm ưu tiên câu đúng YCCĐ (quyết định ở `dfb3301`) nên bỏ câu đề cương lệch đó. Mã câu sinh ngẫu nhiên mỗi lần chạy nên kết quả lúc đạt lúc không.
+- Sửa: đề cương linh hoạt xếp câu đúng YCCĐ của ô lên trước, rồi mới bốc theo mã ngẫu nhiên. Khi tạo đề, ghép cặp tối đa giữa vị trí và câu đề cương (hai vị trí không còn tranh một câu), và vị trí không ghép được câu đề cương được chọn làm vị trí ngoài đề cương trước. Không đổi thứ tự ưu tiên YCCĐ trước đề cương.
+- Kiểm thử mới chạy với 8 bộ mã câu khác nhau (đỏ khi chưa sửa). `e2e_teacher_workflow` đạt 30/30 lần; Node 281/281.
+
 ## 01/12/2026 — Cảnh báo câu chưa đo đúng YCCĐ hoặc mức độ
 
 - Nguyên nhân Gemini báo câu 22, 23 (đề GK1 Khối 9) lệch đặc tả: phần mềm chọn câu theo nhãn bài, mức độ, YCCĐ, không đọc nội dung. Một số câu nhập vào ngân hàng hỏi thao tác, phím tắt, từ khóa tìm kiếm nhưng được gắn YCCĐ về kiến thức hoặc ví dụ (Q-114, Q-136, Q-143, Q-144).

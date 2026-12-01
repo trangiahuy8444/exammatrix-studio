@@ -6,7 +6,7 @@ const vm=require('node:vm');
 const path=require('node:path');
 const file=path.join(__dirname,'../public/static-exam-export.js');
 const E=fs.existsSync(file)?require(file):{};
-function inspect(bytes){
+function inspect(bytes,orient='portrait'){
  assert.ok(bytes instanceof Uint8Array);
  const p=spawnSync('python3',['-c',`import sys,io,zipfile,json,xml.etree.ElementTree as ET
 z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))
@@ -17,18 +17,25 @@ for n in z.namelist():
  if n.endswith('.xml') or n.endswith('.rels'): ET.fromstring(b)
  if n=='word/document.xml':
   root=ET.fromstring(b); ns={'w':'http://schemas.openxmlformats.org/wordprocessingml/2006/main'}; w='{'+ns['w']+'}'
-  pg=root.find('.//w:pgSz',ns); assert pg.get(w+'orient')=='landscape'; assert pg.get(w+'w')=='16838'; assert pg.get(w+'h')=='11906'
-  margin=root.find('.//w:pgMar',ns); assert margin.get(w+'top')==margin.get(w+'bottom')=='567'
+  pg=root.findall('.//w:pgSz',ns)[-1]; orient=sys.argv[1]
+  if orient=='landscape':
+   assert pg.get(w+'orient')=='landscape'; assert pg.get(w+'w')=='16838'; assert pg.get(w+'h')=='11906'
+   margin=root.find('.//w:pgMar',ns); assert margin.get(w+'top')==margin.get(w+'bottom')=='567'
+  else:
+   assert pg.get(w+'orient')=='portrait'; assert pg.get(w+'w')=='11906'; assert pg.get(w+'h')=='16838'
+  for sect in root.findall('.//w:sectPr',ns):
+   m=sect.find('w:pgMar',ns); text=int(pg.get(w+'w'))-int(m.get(w+'left'))-int(m.get(w+'right'))
+   for table in root.findall('.//w:tbl',ns):
+    assert sum(int(c.get(w+'w')) for c in table.findall('w:tblGrid/w:gridCol',ns))<=text
   for table in root.findall('.//w:tbl',ns):
    grid=[int(c.get(w+'w')) for c in table.findall('w:tblGrid/w:gridCol',ns)]
-   assert sum(grid)<=13606
-   assert table.find('w:tr/w:trPr/w:tblHeader',ns) is not None
+   if orient=='landscape': assert table.find('w:tr/w:trPr/w:tblHeader',ns) is not None
    for row in table.findall('w:tr',ns):
     widths=[int(c.get(w+'w')) for c in row.findall('w:tc/w:tcPr/w:tcW',ns)]
     assert widths==grid
  if n=='word/styles.xml': assert b'Times New Roman' in b
- out[n]=b.decode('utf-8')
-print(json.dumps(out))`],{input:bytes,encoding:'utf8'});
+ out[n]=b.decode('utf-8') if not n.endswith('.png') else 'png'
+print(json.dumps(out))`,orient],{input:bytes,encoding:'utf8'});
  assert.equal(p.status,0,p.stderr);return JSON.parse(p.stdout);
 }
 const record={title:'Synthetic <exam>',questions:[
@@ -49,26 +56,35 @@ test('real OOXML student document preserves grammar and excludes private answers
  for(const n of ['[Content_Types].xml','_rels/.rels','word/document.xml','word/styles.xml','word/_rels/document.xml.rels'])assert.ok(z[n],n);
  const xml=z['word/document.xml'];assert.match(xml,/if \(a &lt; b\)/);assert.match(xml,/w:tbl/);assert.match(xml,/Visible statement/);
  assert.doesNotMatch(JSON.stringify(z),/PRIVATE_|correct|rubric|explanation/);
- assert.match(xml,/w:orient="landscape"/);assert.match(xml,/w:w="16838"/);assert.match(xml,/w:top="567"/);assert.match(xml,/w:bottom="567"/);
- for(const m of xml.matchAll(/<w:tblW w:w="(\d+)"/g))assert.ok(+m[1]<=13606);
- assert.match(z['word/styles.xml'],/Times New Roman/);assert.doesNotMatch(xml,/drawing|logo/i);
+ assert.match(xml,/w:orient="portrait"/);assert.match(xml,/w:top="1134"/);assert.match(xml,/w:left="1418"/);
+ for(const s of ['SỞ GIÁO DỤC VÀ ĐÀO TẠO','QUỐC TẾ Á CHÂU','BẢN NHÁP','SECTIONPAGES','Học sinh lưu ý làm bài trên giấy thi','PHẦN I. TRẮC NGHIỆM NHIỀU LỰA CHỌN','PHẦN IV. TỰ LUẬN','---HẾT---'])assert.ok(xml.includes(s),s);
+ assert.match(z['word/styles.xml'],/Times New Roman/);assert.match(z['word/styles.xml'],/w:sz w:val="26"/);assert.doesNotMatch(xml,/drawing|logo/i);
 });
 test('teacher output includes answers and numeric rubric criterion',()=>{
  const xml=inspect(E.documentBytes(record,{answers:true}))['word/document.xml'];
- for(const s of ['PRIVATE_SHORT','PRIVATE_ESSAY','PRIVATE_CRITERION','1,25','PRIVATE_EXPLANATION','Sai'])assert.ok(xml.includes(s),s);
+ for(const s of ['PRIVATE_SHORT','PRIVATE_ESSAY','PRIVATE_CRITERION','1,25','ĐÁP ÁN VÀ HƯỚNG DẪN CHẤM','Nội dung đáp án','Biểu điểm','>S<','>B<','---Hết---'])assert.ok(xml.includes(s),s);
+ assert.equal((xml.match(/<w:sectPr>/g)||[]).length,2,'đáp án nằm ở phần riêng, đánh số trang lại từ 1');
+ assert.doesNotMatch(xml,/PRIVATE_EXPLANATION/,'bảng đáp án theo mẫu trường không kèm giải thích phương án');
 });
-test('revision scope has exactly three columns and discloses absent logo',()=>{
- const r={...record,matrix_snapshot:{lessons:[{topic:'Topic',title:'Lesson'}]}};
- const xml=inspect(E.documentBytes(r,{revision:true}))['word/document.xml'];
- assert.match(E.exportWarnings({revision:true})[0],/thiếu logo/);assert.deepEqual(E.exportWarnings(),[]);assert.match(xml,/chưa đầy đủ theo mẫu đề cương của trường/);assert.equal((xml.match(/<w:tblGrid>(.*?)<\/w:tblGrid>/s)[1].match(/<w:gridCol /g)||[]).length,3);assert.match(xml,/STT/);assert.match(xml,/Tên chủ đề/);assert.match(xml,/Tên bài/);assert.match(xml,/Lesson/);
- assert.match(xml,/<w:tblGrid>(?:<w:gridCol[^>]+\/>){3}<\/w:tblGrid>/);
- assert.ok(E.limitations.some(s=>/logo/i.test(s)));assert.match(xml,/logo/i);
+test('revision follows school template: three-column scope, red headings, logo header when provided',()=>{
+ const r={...record,grade:9,subject_name:'Tin học',exam_type:'GK1',school_year:'2026-2027',lessons:[{lesson_code:'B1',topic:'Chủ đề 1: Máy tính và cộng đồng',title:'Thế giới kĩ thuật số'}]};
+ const plain=inspect(E.documentBytes(r,{revision:true}));const xml=plain['word/document.xml'];
+ assert.match(E.exportWarnings({revision:true})[0],/thiếu logo/);assert.deepEqual(E.exportWarnings(),[]);
+ assert.equal((xml.match(/<w:tblGrid>(.*?)<\/w:tblGrid>/s)[1].match(/<w:gridCol /g)||[]).length,3);
+ for(const s of ['STT','Tên chủ đề','Tên bài','Bài 1. Thế giới kĩ thuật số','ĐỀ CƯƠNG ÔN TẬP KIỂM TRA GIỮA HỌC KÌ 1 — NĂM HỌC 2026 - 2027','MÔN: TIN HỌC — KHỐI 9','Họ và tên học sinh','A. GIỚI HẠN KIẾN THỨC ÔN TẬP','B. HỆ THỐNG CÂU HỎI ÔN TẬP','— HẾT —','Chúc các em ôn tập tốt'])assert.ok(xml.includes(s),s);
+ assert.match(xml,/w:color w:val="C00000"/);assert.doesNotMatch(xml,/C\. BẢNG ĐÁP ÁN/);assert.ok(!plain['word/header1.xml'],'không có logo thì không có đầu trang ảnh');
+ assert.match(plain['word/footer1.xml'],/Tài liệu lưu hành nội bộ/);assert.match(plain['word/footer1.xml'],/NUMPAGES/);
+ const logo=new Uint8Array(fs.readFileSync(path.join(__dirname,'../public/assets/logo_asian_banner.png')));
+ const withLogo=inspect(E.documentBytes(r,{revision:true,answers:true,logo}));
+ assert.equal(withLogo['word/media/logo.png'],'png');assert.match(withLogo['word/header1.xml'],/r:embed="rIdImg"/);assert.match(withLogo['word/_rels/header1.xml.rels'],/media\/logo\.png/);
+ assert.match(withLogo['[Content_Types].xml'],/image\/png/);assert.deepEqual(E.exportWarnings({revision:true,logo}),[]);
+ assert.match(withLogo['word/document.xml'],/C\. BẢNG ĐÁP ÁN GỢI Ý VÀ HƯỚNG DẪN CHẤM/);assert.match(withLogo['word/document.xml'],/Đ\/A/);
 });
 test('teacher rubric is scaled to assigned exam points and headers identify the paper',()=>{
  const r={title:'Đề minh họa',grade:9,subject_name:'Tin học',exam_type:'GK1',duration:45,questions:[{id:'ES1',type:'ES',question:'Giải thích dữ liệu',slot_number:1,points:5,max_score:1,rubric:[{criterion:'Ý thứ nhất',points:0.25},{criterion:'Ý thứ hai',points:0.75}]}]};
  const xml=inspect(E.documentBytes(r,{answers:true}))['word/document.xml'];
- assert.match(xml,/1,25/);assert.match(xml,/3,75/);assert.match(xml,/45 phút/);assert.match(xml,/5 điểm/);
- assert.match(xml,/BẢN NHÁP/);assert.match(xml,/TỰ LUẬN/);
+ assert.match(xml,/1,25/);assert.match(xml,/3,75/);assert.match(xml,/45 phút/);assert.match(xml,/5,0 điểm/);
+ assert.match(xml,/BẢN NHÁP/);assert.match(xml,/PHẦN I\. TỰ LUẬN \(5,0 ĐIỂM\)/);assert.match(xml,/ĐỀ KIỂM TRA GIỮA HỌC KÌ 1/);assert.match(xml,/MÔN: TIN HỌC - KHỐI 9/);
  assert.throws(()=>E.documentBytes({...r,questions:[{...r.questions[0],max_score:2}]},{answers:true}),/thang điểm|hướng dẫn chấm/);
 });
 test('unsupported media and malformed questions reject clearly',()=>{
@@ -78,7 +94,7 @@ test('unsupported media and malformed questions reject clearly',()=>{
  assert.throws(()=>E.documentBytes({question_ids:['x']}),/bản chụp|câu hỏi/i);
 });
 test('matrix and specification use requirements and allocated slot references',()=>{
- const xml=inspect(E.matrixBytes({title:'Matrix',lessons:[{code:'L1',topic:'Topic',title:'Lesson'}],requirements:[{id:'R1',lesson_code:'L1',text:'Outcome',level:'Biết'}],slots:[{number:3,kind:'ES',parts:[{requirement_id:'R1',points:2}]}]}))['word/document.xml'];
+ const xml=inspect(E.matrixBytes({title:'Matrix',lessons:[{code:'L1',topic:'Topic',title:'Lesson'}],requirements:[{id:'R1',lesson_code:'L1',text:'Outcome',level:'Biết'}],slots:[{number:3,kind:'ES',parts:[{requirement_id:'R1',points:2}]}]}),'landscape')['word/document.xml'];
  for(const s of ['Outcome','Câu 3','ES','2','MA TRẬN','ĐẶC TẢ'])assert.ok(xml.includes(s),s);
 });
 test('browser UMD works offline with BankCore and no require',()=>{
@@ -101,7 +117,7 @@ test('teacher rubric exports without maxscore in exam and revision contexts',()=
  const r={questions:[{type:'ES',question:'Câu hỏi giả lập',rubric:[{criterion:'Tiêu chí chấm giả lập',points:0.75}]}]};
  for(const revision of [false,true]){
   const xml=inspect(E.documentBytes(r,{answers:true,revision}))['word/document.xml'];
-  assert.match(xml,/Tiêu chí chấm giả lập/);assert.match(xml,/0.75/);
+  assert.match(xml,/Tiêu chí chấm giả lập/);if(!revision)assert.match(xml,/0,75 điểm/);
  }
 });
 test('all declared errors and export limitations use Vietnamese',()=>{
@@ -112,7 +128,6 @@ test('all declared errors and export limitations use Vietnamese',()=>{
   assert.match(message,/[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i,message);
  }
  assert.match(E.exportWarnings({revision:true})[0],/thiếu logo/);
- assert.match(E.exportWarnings({revision:true})[0],/chưa đầy đủ theo mẫu đề cương của trường/);
 });
 // L5 (kiểm thử giả lập 24/11/2026): chân trang Trang X/Y, phương án cùng dòng, điểm dùng dấu phẩy.
 test('đề có chân trang Trang X/Y, phương án cùng dòng và điểm viết 0,25',()=>{
@@ -120,9 +135,9 @@ test('đề có chân trang Trang X/Y, phương án cùng dòng và điểm vi�
   {id:'M1',type:'MC',question:'Câu một',slot_number:1,points:0.25,options:['Một','Hai','Ba','Bốn'],correct:0},
   {id:'Y1',type:'YN',question:'Xét các ý',slot_number:1,points:1,statements:['a','b','c','d'].map((l,i)=>({label:l,text:'Ý '+l,correct:i%2===0}))}]};
  const files=inspect(E.documentBytes(r));const xml=files['word/document.xml'];
- assert.ok(files['word/footer1.xml'],'có footer');assert.match(files['word/footer1.xml'],/PAGE/);assert.match(files['word/footer1.xml'],/NUMPAGES/);assert.match(files['word/footer1.xml'],/Trang /);
- assert.match(xml,/footerReference/);assert.match(files['[Content_Types].xml'],/footer1\.xml/);assert.match(files['word/_rels/document.xml.rels'],/footer1\.xml/);
- assert.match(xml,/A\. Một</);assert.match(xml,/D\. Bốn</);assert.match(xml,/a\) Ý a</);
- assert.match(xml,/0,25 điểm/);assert.doesNotMatch(xml,/0\.25 điểm/);
+ assert.ok(files['word/footer1.xml'],'có footer');assert.match(files['word/footer1.xml'],/PAGE/);assert.match(files['word/footer1.xml'],/Trang /);
+ assert.match(files['word/footer1.xml'],/SECTIONPAGES/);assert.match(xml,/footerReference/);assert.match(files['[Content_Types].xml'],/footer1\.xml/);assert.match(files['word/_rels/document.xml.rels'],/footer1\.xml/);
+ assert.match(xml,/>A\. <\/w:t><\/w:r><w:r><w:t xml:space="preserve">Một</);assert.match(xml,/>D\. <\/w:t><\/w:r><w:r><w:t xml:space="preserve">Bốn</);assert.match(xml,/<w:tab\/>/,'phương án ngắn chia cột bằng tab');assert.match(xml,/>a\) <\/w:t><\/w:r><w:r><w:t xml:space="preserve">Ý a</);
+ assert.match(xml,/ĐỀ CHÍNH THỨC/);assert.match(xml,/PHẦN I\. TRẮC NGHIỆM NHIỀU LỰA CHỌN \(0,25 ĐIỂM\)/);assert.match(xml,/PHẦN II\. TRẮC NGHIỆM ĐÚNG SAI \(1,0 ĐIỂM\)/);assert.doesNotMatch(xml,/0\.25/);
  assert.doesNotMatch(xml,/Đúng<|>Sai</,'bản học sinh không có đáp án Đúng/Sai');
 });

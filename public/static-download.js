@@ -17,6 +17,27 @@
   return {title:record.title,grade:record.grade,subject_name:record.subject_name,duration:record.duration,exam_code:record.exam_code,
    questions:record.questions.map(q=>{const out=Object.fromEntries(fields.filter(k=>q[k]!==undefined).map(k=>[k,clone(q[k])]));if(q.type==='YN')out.statements=(q.statements||[]).map(s=>({label:s.label,text:s.text}));return out;})};
  }
+ // Logo đầu trang đề cương: lấy từ options.logo (kiểm thử) hoặc tải tệp tĩnh của trang (trình duyệt).
+ async function schoolLogo(options){
+  if(options.logo instanceof Uint8Array)return options.logo;
+  if(options.logo===null||typeof fetch!=='function'||typeof location==='undefined')return null;
+  try{const res=await fetch('./assets/logo_asian_banner.png');return res.ok?new Uint8Array(await res.arrayBuffer()):null;}catch{return null;}
+ }
+ // Mục A của đề cương: danh sách bài theo PPCT, sắp theo thứ tự trong PPCT.
+ function revisionLessons(rev,data,matrix){
+  if(Array.isArray(rev.lessons)&&rev.lessons.length)return rev.lessons;
+  if(Array.isArray(matrix?.lessons)&&matrix.lessons.length)return matrix.lessons;
+  const ppct=(data.bank?.ppct?.lessons)||[],codes=[...new Set((rev.questions||[]).map(q=>q.lesson_code).filter(Boolean))];
+  const pick=code=>ppct.findIndex(l=>l.lesson_code===code&&(!rev.grade||Number(l.grade)===Number(rev.grade))&&(l.subject_name||'Tin học')===(rev.subject_name||'Tin học'));
+  return codes.map(code=>({code,i:pick(code)})).sort((a,b)=>(a.i<0?1e9:a.i)-(b.i<0?1e9:b.i)).map(({code,i})=>{const l=ppct[i]||{};
+   const q=(rev.questions||[]).find(x=>x.lesson_code===code)||{};
+   return {lesson_code:code,title:l.title||l.lesson_name_source||l.lesson_name||q.lesson_name||code,topic:l.topic||l.topic_source||l.topic_name||q.topic_source||''};});
+ }
+ function withYear(record,data){
+  if(record.school_year)return record;
+  const m=record.matrix_snapshot||(data.matrices||[]).find(x=>x.id===record.matrix_id)||(data.exams||[]).map(e=>e.revision_id===record.id&&(e.matrix_snapshot||(data.matrices||[]).find(x=>x.id===e.matrix_id))).find(Boolean);
+  return m?.school_year?{...record,school_year:m.school_year}:record;
+ }
  async function assertIntegrity(record){
   if(['locked','published'].includes(record.status)&&record.questions&&record.approved_hash&&await workflow.contentHash(record)!==record.approved_hash)
    fail('Nội dung đề đã thay đổi sau khi khóa. Không xuất hồ sơ; hãy kiểm tra và duyệt lại phiên bản mới.');
@@ -43,11 +64,13 @@
    const members=data.exams.filter(e=>e.id===record.id||e.parent_exam_id===family||e.id===family);
    const codeCount=members.reduce((m,e)=>m.set(e.exam_code||e.id,(m.get(e.exam_code||e.id)||0)+1),new Map());
    for(const e of members){await assertIntegrity(e);const raw=e.exam_code||e.id,code=name(raw)+(codeCount.get(raw)>1?'_'+name(e.id):'');
-    entries.push({name:'De_hoc_sinh_Ma_'+code+'.docx',data:exporter.documentBytes(e)});
-    entries.push({name:'Dap_an_Ma_'+code+'.docx',data:exporter.documentBytes(e,{answers:true})});
+    entries.push({name:'De_hoc_sinh_Ma_'+code+'.docx',data:exporter.documentBytes(withYear(e,data))});
+    entries.push({name:'Dap_an_Ma_'+code+'.docx',data:exporter.documentBytes(withYear(e,data),{answers:true})});
    }
    const rev=record.revision_snapshot||data.revisions.find(r=>r.id===record.revision_id);
-   if(rev){const scope=record.matrix_snapshot||data.matrices.find(m=>m.id===record.matrix_id);entries.push({name:'De_cuong_on_tap.docx',data:exporter.documentBytes({...rev,matrix_snapshot:scope},{revision:true})});warnings.push(...exporter.exportWarnings({revision:true}));}
+   if(rev){const scope=record.matrix_snapshot||data.matrices.find(m=>m.id===record.matrix_id),logo=await schoolLogo(options);
+    const doc={...withYear(rev,data),school_year:rev.school_year||record.school_year||scope?.school_year,lessons:revisionLessons(rev,data,scope),exam_type:rev.exam_type||record.exam_type};
+    entries.push({name:'De_cuong_on_tap.docx',data:exporter.documentBytes(doc,{revision:true,logo})});warnings.push(...exporter.exportWarnings({revision:true,logo}));}
    else warnings.push('Thiếu đề cương liên kết.');
    const matrix=record.matrix_snapshot||data.matrices.find(m=>m.id===record.matrix_id);
    if(matrix)entries.push({name:'Ma_tran_va_dac_ta.docx',data:exporter.matrixBytes(matrix)});else warnings.push('Đề dùng phân bố tự thiết lập, không có hồ sơ ma trận/đặc tả riêng.');
@@ -61,8 +84,13 @@
    const payload=answers||kind==='matrices'?document:studentRecord(document);
    return {bytes:encode(JSON.stringify(payload,null,2)),mime:'application/json;charset=utf-8',filename:prefix+'.json',warnings};
   }
-  if(revision)warnings.push(...exporter.exportWarnings({revision:true}));
-  const bytes=kind==='matrices'?exporter.matrixBytes(record):exporter.documentBytes(record,{answers,revision});
+  let bytes;
+  if(kind==='matrices')bytes=exporter.matrixBytes(record);
+  else if(revision){
+   const logo=await schoolLogo(options),matrix=(data.matrices||[]).find(m=>m.id===record.matrix_id)||(data.exams||[]).map(e=>e.revision_id===record.id&&(e.matrix_snapshot||(data.matrices||[]).find(m=>m.id===e.matrix_id))).find(Boolean);
+   warnings.push(...exporter.exportWarnings({revision:true,logo}));
+   bytes=exporter.documentBytes({...withYear(record,data),lessons:revisionLessons(record,data,matrix)},{answers,revision,logo});
+  }else bytes=exporter.documentBytes(withYear(record,data),{answers});
   return {bytes,mime:DOCX,filename:prefix+'.docx',warnings};
  }
  return {createDownload};

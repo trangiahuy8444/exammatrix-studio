@@ -1,3 +1,9 @@
+## 01/12/2026 — Xuất đề thi và đề cương theo mẫu của trường
+
+- Đề thi Word theo mẫu "KHOI 9 - DE THI GIUA HK1 2026-2027": A4 dọc, lề 2,5/2/2/2 cm, Times New Roman 13. Tiêu đề hai cột (Sở GD&ĐT, tên trường, ô "ĐỀ CHÍNH THỨC" hoặc "BẢN NHÁP"; tên kì, năm học, "Đề thi có NN trang" do Word đếm). Các phần đánh số La Mã kèm tổng điểm, câu đánh số lại từ 1 trong mỗi phần, phương án ngắn chia 2 hoặc 4 cột, ý a/b của tự luận thụt lề, cuối đề "---HẾT---". Bản đáp án nằm ở phần sau, đánh số trang lại từ 1: bảng 14 đáp án mỗi dòng, bảng Đúng/Sai, Trả lời ngắn và bảng Câu | Nội dung đáp án | Biểu điểm. Bỏ phần giải thích từng phương án vì mẫu không có.
+- Đề cương theo mẫu "DeCuong9": logo trường ở đầu mọi trang, tiêu đề đỏ, ô "Họ và tên học sinh", mục A giới hạn kiến thức (3 cột, "Bài N. …" theo thứ tự PPCT), mục B câu hỏi, cuối "— HẾT —" và lời chúc. Bản giáo viên thêm mục C: bảng 18 đáp án mỗi dòng và gợi ý tự luận. Chân trang "Trường Quốc tế Á Châu — Tài liệu lưu hành nội bộ · Trang X/Y". Mẫu ghi "III. HƯỚNG DẪN CHẤM…" ngay sau mục I; bản xuất đánh số liền (II).
+- Ma trận giữ khổ ngang như cũ. Node tĩnh 249/249; `e2e_teacher_workflow` lúc đạt lúc không trên cả `main` cũ (tỉ lệ trùng đề cương ngẫu nhiên), không do thay đổi này. Chưa kiểm bằng Microsoft Word trên máy giáo viên.
+
 ## 30/11/2026 — Đối chiếu bản chuẩn bị phát hành Giai đoạn 3–4
 
 - Ghép thay đổi lên đầu `origin/main` `6b281c6`. Django dùng danh sách JS/CSS đóng gói chung cho điểm phục vụ tệp và hai đường dẫn gốc, `/app/`. Kiểm thử xác nhận các tệp Giai đoạn 3–4 tải được và đường dẫn ngoài danh sách vẫn trả 404.

@@ -1528,11 +1528,12 @@ function syncEditedQuestionsFromSheet(sheet,record){
   // abilityPoints điểm "năng lực" lấy ngoài đề cương. Chọn tập vị trí năng lực có tổng điểm đúng bằng abilityPoints,
   // ít câu nhất (để số câu từ đề cương vẫn cao), ưu tiên Vận dụng cao → Biết và Tự luận → Trắc nghiệm.
   // items: [{idx, points, level, kind}] chỉ gồm vị trí còn câu ngoài đề cương. Trả về mảng idx hoặc null.
-  function pickAbilitySlots(items,abilityPoints=1){
+  function pickAbilitySlots(items,abilityPoints=1,options={}){
     const target=Math.round(Number(abilityPoints)*100);
     if(!(target>0))return [];
+    const exclude=new Set(Array.isArray(options?.excludeKinds)?options.excludeKinds.map(k=>String(k||'').toUpperCase()):(options?.keepEsInRevision?['ES']:[]));
     const lv={'Vận dụng cao':4,'Vận dụng':3,'Hiểu':2,'Biết':1},kr={ES:4,SHORT:3,YN:2,MC:1};
-    const list=(Array.isArray(items)?items:[]).map(x=>({...x,c:Math.round(Number(x.points)*100),r:(lv[x.level]||0)*10+(kr[String(x.kind||'').toUpperCase()]||0)})).filter(x=>x.c>0&&x.c<=target);
+    const list=(Array.isArray(items)?items:[]).filter(x=>!exclude.has(String(x.kind||'').toUpperCase())).map(x=>({...x,c:Math.round(Number(x.points)*100),r:(lv[x.level]||0)*10+(kr[String(x.kind||'').toUpperCase()]||0)})).filter(x=>x.c>0&&x.c<=target);
     // best[s] = {n, r, pick}: ít câu nhất, rồi tổng ưu tiên lớn nhất.
     const best=new Array(target+1).fill(null);best[0]={n:0,r:0,pick:[]};
     for(const it of list){

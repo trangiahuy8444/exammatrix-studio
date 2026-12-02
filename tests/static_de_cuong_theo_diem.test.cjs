@@ -34,9 +34,26 @@ test('Chọn phần năng lực: đúng 1 điểm, ít câu nhất, ưu tiên t�
     { idx: 11, points: 1, level: 'Hiểu', kind: 'YN' }
   ];
   assert.deepEqual(C.pickAbilitySlots(items, 1), [10]);
+  assert.deepEqual(C.pickAbilitySlots(items, 1, { keepEsInRevision: true }), [11], 'bật keepEsInRevision thì bỏ qua ES');
   assert.deepEqual(C.pickAbilitySlots(items.slice(0, 6), 1).length, 4, 'không có câu 1 điểm thì ghép 4 câu 0,25');
   assert.equal(C.pickAbilitySlots(items.slice(0, 3), 1), null, 'không ghép đủ 1 điểm thì báo, không làm tròn');
 });
+
+for (const flexible of [false, true]) {
+  test(`Giữ Tự luận 100% trong Đề cương (${flexible ? 'linh hoạt' : 'chặt'}): 1 điểm ngoài ĐC dồn sang 4 câu TN`, async () => {
+    let data = fixture({ mcCount: 40, esCount: 3 });
+    let r = await revisionOf(data, [...Array.from({ length: 32 }, (_, i) => `MC${i + 1}`), 'ES1', 'ES2']); data = r.data;
+    const rev = r.response.revision;
+    r = await api.handle('/api/exams/generate', { title: 'Đề TL 100% + phân loại TN', grade: 9, subject_name: 'Tin học', exam_type: 'GK1', duration: 45, matrix_id: 'M1', revision_id: rev.id, seed: 'keep-es', similarity_mode: 'points', ability_points: 1, keep_es_in_revision: true, flexible }, data, env);
+    const exam = r.response.exam;
+    const inRev = new Set(rev.questions.map(q => q.id));
+    const outside = exam.questions.filter(q => !inRev.has(q.id));
+    assert.equal(outside.length, 4);
+    assert.ok(outside.every(q => q.type === 'MC'));
+    assert.equal(outside.reduce((n, q) => n + q.points, 0), 1);
+    assert.ok(exam.questions.filter(q => q.type === 'ES').every(q => inRev.has(q.id)));
+  });
+}
 
 for (const flexible of [false, true]) {
   test(`Tạo đề ${flexible ? 'linh hoạt' : 'chặt'}: đúng 9 điểm từ đề cương, câu tự luận 1 điểm ngoài đề cương`, async () => {

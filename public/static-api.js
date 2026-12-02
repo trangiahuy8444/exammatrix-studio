@@ -228,6 +228,7 @@
     });
    }else if(simMode==='points'&&revQs.length){
     // Đúng (10 − năng lực) điểm từ đề cương: chọn các vị trí "năng lực" ngoài đề cương có tổng đúng bằng số điểm năng lực.
+    const keepEsInRev=Boolean(opts.keep_es_in_revision);
     const lvName=lv=>normLevel(lv);
     const items=flexSlots.map((entry,idx)=>{
      if(!(entry.candidates||[]).some(q=>!inRev(q)))return null;
@@ -235,16 +236,19 @@
      return {idx,points:(entry.slot?.parts||[]).reduce((n,pt)=>n+(Number(pt.points)||0),0),level:lvName(srcCell.level),kind:entry.slot?.kind};
     }).filter(Boolean);
     const coreP=root.BankCore||(typeof require==='function'?require('./core.js'):null);
-    const pick=coreP?.pickAbilitySlots?coreP.pickAbilitySlots(items,opts.ability_points??1):null;
+    const pick=coreP?.pickAbilitySlots?coreP.pickAbilitySlots(items,opts.ability_points??1,{keepEsInRevision:keepEsInRev}):null;
     if(pick)pick.forEach(i=>outsideIdxSet.add(i));
-    else if(Array.isArray(opts.warnings))opts.warnings.push(`Không chọn được các câu ngoài đề cương có tổng đúng ${String(opts.ability_points??1).replace('.',',')} điểm: ngân hàng chưa có câu ngoài đề cương ở các ô phù hợp. Hãy bớt câu đề cương ở một ô Vận dụng/Tự luận hoặc soạn thêm câu.`);
+    else if(Array.isArray(opts.warnings))opts.warnings.push(keepEsInRev?`Không chọn được các câu ngoài Tự luận ở ngoài đề cương có tổng đúng ${String(opts.ability_points??1).replace('.',',')} điểm (đang bật giữ Tự luận 100% trong đề cương).`:`Không chọn được các câu ngoài đề cương có tổng đúng ${String(opts.ability_points??1).replace('.',',')} điểm: ngân hàng chưa có câu ngoài đề cương ở các ô phù hợp. Hãy bớt câu đề cương ở một ô Vận dụng/Tự luận hoặc soạn thêm câu.`);
    }else if(simMode==='exact'){
+    const keepEsInRev=Boolean(opts.keep_es_in_revision);
     const targetInRev=revQs.length?Math.round(flexSlots.length*pct/100):0;
     const diffCount=revQs.length?Math.max(0,flexSlots.length-targetInRev):0;
     if(diffCount>0){
      const lvRank=lv=>({'Vận dụng cao':4,'Vận dụng':3,'Hiểu':2,'Biết':1}[normLevel(lv)]||0);
      const kindRank=k=>({ES:4,SHORT:3,YN:2,MC:1}[String(k||'').trim().toUpperCase()]||0);
      const outCandidates=flexSlots.map((entry,idx)=>{
+      const kindU=String(entry.slot?.kind||'').toUpperCase();
+      if(keepEsInRev&&kindU==='ES')return null;
       const cands=entry.candidates||[];
       if(!cands.some(q=>!inRev(q)))return null;
       const srcCell=(entry.requirements&&entry.requirements[0])||entry.cell||{};
@@ -1362,6 +1366,7 @@
     ...(rev?.coverage_targets?{coverage_targets:clone(rev.coverage_targets)}:{}),
     similarity_target_percent:Number(genPayload.similarity_percent??rev?.overall_target_percent??90),
     similarity_mode:genPayload.similarity_mode||'exact',
+    keep_es_in_revision:Boolean(genPayload.keep_es_in_revision),
     ...(genPayload.similarity_mode==='points'?{ability_points:Number(genPayload.ability_points??1)}:{}),
     scoring_policy:clone(targetMatrix?.scoring_policy||{yn_table:{'0':'0','1':'0.1','2':'0.25','3':'0.5','4':'1'},rounding:mType==='TX'?'half_up_integer':'half_up_1dp',blank_counts_as:'wrong'}),
     allowed_kinds:clone(targetMatrix?.allowed_kinds||[...new Set(selectedQuestions.map(q=>q.type))]),
@@ -1441,7 +1446,7 @@
     const flexWarnings=[];
     const rev=genPayload.revision_id?own(find(data.revisions,genPayload.revision_id)):null;
     if(rev&&Number(rev.grade)!==Number(genPayload.grade))fail('Đề cương phải cùng khối, môn và kì kiểm tra.');
-    const pickedQuestions=assignFlexibleSlots(flexSlots,{verifiedRank:p.prefer_verified===true?engine.verifiedQuestionRank(data.exams,{subject,grade:genPayload.grade}):undefined,revision:rev,seed:genPayload.seed,percent:genPayload.similarity_percent??rev?.similarity_target_percent??90,type_targets:genPayload.type_targets||rev?.coverage_targets||null,similarity_mode:genPayload.similarity_mode||'exact',ability_points:Number(genPayload.ability_points??1),warnings:flexWarnings});
+    const pickedQuestions=assignFlexibleSlots(flexSlots,{verifiedRank:p.prefer_verified===true?engine.verifiedQuestionRank(data.exams,{subject,grade:genPayload.grade}):undefined,revision:rev,seed:genPayload.seed,percent:genPayload.similarity_percent??rev?.similarity_target_percent??90,type_targets:genPayload.type_targets||rev?.coverage_targets||null,similarity_mode:genPayload.similarity_mode||'exact',ability_points:Number(genPayload.ability_points??1),keep_es_in_revision:Boolean(genPayload.keep_es_in_revision),warnings:flexWarnings});
     const dup=findRecentDuplicateExam(data.exams,genPayload,targetMatrix,pickedQuestions.map(q=>q.id));
     if(dup)return result({exam:dup,exams:data.exams},false);
     const exam=assembleFlexibleExam({targetMatrix,blueprint:p.blueprint,flexSlots,pickedQuestions,genPayload,rev});
@@ -1508,7 +1513,7 @@
     const setId=id('SET'),exams=[],flexWarnings=[];
     for(let n=0;n<count;n++){
      const examSeed=String(genPayload.seed??'')+':'+n;
-     const pickedQuestions=assignFlexibleSlots(flexSlots,{verifiedRank:p.prefer_verified===true?engine.verifiedQuestionRank(data.exams,{subject,grade:genPayload.grade}):undefined,revision,seed:examSeed,percent:genPayload.similarity_percent??revision?.similarity_target_percent??90,type_targets:genPayload.type_targets||revision?.coverage_targets||null,similarity_mode:genPayload.similarity_mode||'exact',ability_points:Number(genPayload.ability_points??1),warnings:flexWarnings});
+     const pickedQuestions=assignFlexibleSlots(flexSlots,{verifiedRank:p.prefer_verified===true?engine.verifiedQuestionRank(data.exams,{subject,grade:genPayload.grade}):undefined,revision,seed:examSeed,percent:genPayload.similarity_percent??revision?.similarity_target_percent??90,type_targets:genPayload.type_targets||revision?.coverage_targets||null,similarity_mode:genPayload.similarity_mode||'exact',ability_points:Number(genPayload.ability_points??1),keep_es_in_revision:Boolean(genPayload.keep_es_in_revision),warnings:flexWarnings});
      const exam=assembleFlexibleExam({targetMatrix,blueprint:p.blueprint,flexSlots,pickedQuestions,genPayload:{...genPayload,title:genPayload.title.trim()+` — Đề ${n+1}`,exam_code:String(101+n),seed:examSeed},rev:revision});
      exam.exam_set={id:setId,index:n+1,count};
      exams.push(exam);
@@ -1634,16 +1639,31 @@
    const PART_ORDER=['MC','YN','SHORT','ES'];
    const keepEsOrder=p.keep_es_order!==false,shuffleQuestions=p.shuffle_questions!==false,shuffleOptions=p.shuffle_options!==false,shuffleStatements=p.shuffle_statements===true;
    const lockedOption=o=>/tất cả|cả\s+[ABCD]\s+(và|hoặc)|all of|both\s+[ABCD]|không có phương án nào|none of/i.test(String(o||''));
+   const shufflableMc=source.questions.map((q,idx)=>({q,idx})).filter(({q})=>q.type==='MC'&&Array.isArray(q.options)&&q.options.length===4&&!q.options.some(lockedOption)&&Number.isInteger(q.correct)&&q.correct>=0&&q.correct<4).map(({idx})=>idx);
+   const targetPos=new Map();
+   for(let b=0;b<shufflableMc.length;b+=4){
+    const blk=shufflableMc.slice(b,b+4),base=shuffle([0,1,2,3]),shifts=shuffle([0,1,2,3]),cols=shuffle([0,1,2,3]);
+    blk.forEach((srcIdx,rIdx)=>{codes.forEach((code,cIdx)=>{targetPos.set(`${srcIdx}:${cIdx}`,base[(shifts[rIdx]+cols[cIdx%4])%4]);});});
+   }
    const exams=[];
-   for(const code of codes){
+   for(let codeIdx=0;codeIdx<codes.length;codeIdx++){
+    const code=codes[codeIdx];
     const exam=draft(source,'EXAM');exam.parent_exam_id=source.parent_exam_id||source.id;exam.exam_code=code;exam.title=source.title+' — Mã '+code;
-    exam.questions.forEach(q=>{if(q.source_slot_number===undefined)q.source_slot_number=q.slot_number;});
+    exam.questions.forEach((q,idx)=>{q._tmpSrcIdx=idx;if(q.source_slot_number===undefined)q.source_slot_number=q.slot_number;});
     const types=[...new Set([...PART_ORDER,...exam.questions.map(q=>q.type)])].filter(t=>exam.questions.some(q=>q.type===t));
     exam.questions=types.flatMap(t=>{const part=exam.questions.filter(q=>q.type===t);return shuffleQuestions&&!(t==='ES'&&keepEsOrder)?shuffle(part):part;});
     const counters={};
-    for(const q of exam.questions){q.slot_number=(counters[q.type]=(counters[q.type]||0)+1);
+    for(const q of exam.questions){const srcIdx=q._tmpSrcIdx;delete q._tmpSrcIdx;q.slot_number=(counters[q.type]=(counters[q.type]||0)+1);
      if(q.type==='MC'&&shuffleOptions&&Array.isArray(q.options)&&q.options.length===4&&!q.options.some(lockedOption)){
-      const order=shuffle([0,1,2,3]),old=q.options,exps=q.option_explanations; q.options=order.map(i=>old[i]);q.correct=order.indexOf(q.correct);if(exps)q.option_explanations=order.map(i=>exps[i]||'');
+      const origCorr=q.correct,old=q.options,exps=q.option_explanations;
+      let order;
+      const tKey=`${srcIdx}:${codeIdx}`;
+      if(targetPos.has(tKey)&&Number.isInteger(origCorr)&&origCorr>=0&&origCorr<4){
+       const tgt=targetPos.get(tKey),others=shuffle([0,1,2,3].filter(i=>i!==origCorr));
+       order=[0,1,2,3];let oi=0;
+       for(let pIdx=0;pIdx<4;pIdx++)order[pIdx]=pIdx===tgt?origCorr:others[oi++];
+      }else order=shuffle([0,1,2,3]);
+      q.options=order.map(i=>old[i]);q.correct=order.indexOf(origCorr);if(exps)q.option_explanations=order.map(i=>exps[i]||'');
      }
      if(q.type==='YN'&&shuffleStatements&&Array.isArray(q.statements)&&q.statements.length===4){
       const order=shuffle([0,1,2,3]),old=q.statements;q.statements=order.map((i,k)=>({...old[i],label:'abcd'[k]}));

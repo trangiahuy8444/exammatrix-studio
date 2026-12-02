@@ -52,7 +52,7 @@ function loadInitialActiveGrade(activeList){
 const _initActiveGrades=loadInitialActiveGrades();
 const _initActiveGrade=loadInitialActiveGrade(_initActiveGrades);
 const _initNumGrade=typeof _initActiveGrade==='number'?_initActiveGrade:(_initActiveGrades.includes(8)?8:(_initActiveGrades[0]||8));
-const store={context:{},bank:null,exams:[],revisions:[],matrices:[],assessmentPlans:[],profile:{active_grades:_initActiveGrades.slice(),default_grade:_initNumGrade},activeGrades:_initActiveGrades.slice(),activeGrade:_initActiveGrade,overviewGradeFilter:String(_initActiveGrade),assessmentPlanGrade:_initNumGrade,assessmentPlanSubject:'Tin học',templates:[],tab:'overview',selected:new Set(),selectedSubject:browserValue('localStorage','exammatrix_active_subject')||(typeof location!=='undefined'&&new URLSearchParams(location.search).get('subject'))||'Tin học',filters:{grade:_initActiveGrade==='all'?'':String(_initActiveGrade),lesson:'',type:'',level:'',section:'',status:'active',search:'',subject:''},page:1,ppctGrade:_initNumGrade,ppctSubject:'Tin học',revisionGrade:_initNumGrade,revisionFilterGrade:String(_initActiveGrade),examFilterGrade:String(_initActiveGrade),examDraft:{grade:_initNumGrade,exam_type:'GK1',template_id:'',revision_id:'',title:'',duration:45,seed:'2026',similarity_percent:90,similarity_mode:'min',blueprint:[]},editing:null,busy:false,testPpctLoaded:false};
+const store={context:{},bank:null,exams:[],revisions:[],matrices:[],assessmentPlans:[],profile:{active_grades:_initActiveGrades.slice(),default_grade:_initNumGrade},activeGrades:_initActiveGrades.slice(),activeGrade:_initActiveGrade,overviewGradeFilter:String(_initActiveGrade),assessmentPlanGrade:_initNumGrade,assessmentPlanSubject:'Tin học',templates:[],tab:'overview',selected:new Set(),selectedSubject:browserValue('localStorage','exammatrix_active_subject')||(typeof location!=='undefined'&&new URLSearchParams(location.search).get('subject'))||'Tin học',filters:{grade:_initActiveGrade==='all'?'':String(_initActiveGrade),lesson:'',type:'',level:'',section:'',status:'active',search:'',subject:''},page:1,ppctGrade:_initNumGrade,ppctSubject:'Tin học',revisionGrade:_initNumGrade,revisionFilterGrade:String(_initActiveGrade),examFilterGrade:String(_initActiveGrade),examDraft:{grade:_initNumGrade,exam_type:'GK1',template_id:'',revision_id:'',title:'',duration:45,seed:'2026',similarity_percent:90,similarity_mode:'min',keep_es_in_revision:true,blueprint:[]},editing:null,busy:false,testPpctLoaded:false};
 window.store=store; // firebase-bridge.js cần đọc/ghi store để cập nhật giao diện sau khi đăng nhập, đăng xuất hoặc khôi phục tệp
 const opt=(value,label,selected=false)=>`<option value="${esc(value)}"${selected?' selected':''}>${esc(label)}</option>`;
 const badge=q=>{const s=C.reviewStatusOf(q);return `<span class="badge ${esc(s)}">${esc(statusNames[s]||s)}</span>`;};
@@ -623,7 +623,7 @@ document.addEventListener('click',async event=>{
  const link=event.target.closest?.('a[href]');
  if(!link||!window.FirebaseClient?.canHandle('/api/state'))return;
  const url=new URL(link.href,location.href);
- if(!/^\/api\/(exams|revisions|matrices)\/.*\/(export|bundle\.zip|mapping\.docx)$/.test(url.pathname)&&!url.pathname.startsWith('/api/bank/export'))return;
+ if(!/^\/api\/(exams|revisions|matrices)\/.*\/(export|bundle\.zip|mapping\.docx|combined-codes\.docx|answer-grid\.docx)$/.test(url.pathname)&&!url.pathname.startsWith('/api/bank/export'))return;
  event.preventDefault();event.stopImmediatePropagation();
  try{
   const state=await request('/api/state');
@@ -6100,6 +6100,7 @@ async function openPaperScan(id){
 
 function examLinks(r){
  const base='/api/exams/'+encodeURIComponent(r.id)+'/export',ans=store.canViewAnswers!==false,editable=C.examEditable(r);
+ const hasCodes=Boolean(r.parent_exam_id||store.exams.some(x=>x.parent_exam_id===r.id));
  return examLifecycle(r)+`<div class="card-actions">`+
   `<button type="button" class="export-link primary" data-view-exam="${esc(r.id)}" data-mode="student">👁 Xem toàn bộ đề</button>`+
   ahsBridgeButton(r)+
@@ -6114,10 +6115,11 @@ function examLinks(r){
    `<a href="/api/exams/${esc(r.id)}/bundle.zip?format=pdf">📦 Tải trọn bộ Hồ sơ PDF (.zip)</a>`+
    `<hr>`:'')+
    `<a href="${base}?format=docx&answers=0">Word học sinh</a>`+
+   (hasCodes?`<a href="/api/exams/${esc(r.id)}/combined-codes.docx" style="font-weight:600">🖨️ Tải gộp các mã đề (1 file Word in liền)</a>`:'')+
    `<a href="${base}?format=pdf&answers=0">PDF học sinh</a>`+
    `<a href="${base}?format=tex&answers=0">LaTeX đề thi (.tex)</a>`+
    `<a href="${base}?format=html&answers=0" target="_blank" rel="noopener">Trang in đề thi</a>`+
-   (ans&&(r.parent_exam_id||store.exams.some(x=>x.parent_exam_id===r.id))?`<a href="/api/exams/${esc(r.id)}/mapping.docx">🔀 Bảng đối chiếu mã đề (.docx)</a>`:'')+
+   (ans&&hasCodes?`<a href="/api/exams/${esc(r.id)}/answer-grid.docx" style="font-weight:600">📊 Bảng đáp án tổng hợp cột đứng (.docx)</a><a href="/api/exams/${esc(r.id)}/mapping.docx">🔀 Bảng đối chiếu mã đề (.docx)</a>`:'')+
    (ans?`<hr><a href="${base}?format=docx&answers=1">Word đáp án & HDC</a>`+
    `<a href="${base}?format=pdf&answers=1">PDF đáp án & HDC</a>`+
    `<a href="${base}?format=tex&answers=1">LaTeX đáp án (.tex)</a>`+
@@ -6283,6 +6285,7 @@ function renderExams(){
      `<div class="field span2"><label for="exam-sim-pct">Tỉ lệ câu trùng Đề cương (%)</label><div class="sim-slider-wrap"><input id="exam-sim-pct" type="range" min="0" max="100" step="5" value="${esc(simVal)}"><input id="exam-sim-pct-num" type="number" min="0" max="100" step="1" value="${esc(simVal)}" style="width:74px"><span>%</span><span id="exam-sim-desc" class="small muted">(${simVal}% từ đề cương · ${100-simVal}% câu mới)</span></div></div>`+
      `<div class="field"><label for="exam-sim-mode">Chế độ áp dụng</label><select id="exam-sim-mode"><option value="points"${(d.similarity_mode||'points')==='points'?' selected':''}>Theo điểm: 9 điểm đề cương + 1 điểm năng lực (mặc định)</option><option value="exact"${d.similarity_mode==='exact'?' selected':''}>Bám sát (${simVal}% đề cương, ${100-simVal}% ngoài)</option><option value="min"${d.similarity_mode==='min'?' selected':''}>Tối thiểu (≥ ${simVal}%, thường ra 100%)</option></select></div>`+
     `</div>`+
+    `<label class="inline-check" style="margin-top:8px"><input type="checkbox" id="exam-keep-es-rev"${d.keep_es_in_revision!==false?' checked':''}> <span>Giữ Tự luận 100% trong Đề cương (chỉ phân loại 1,0 điểm ở Trắc nghiệm)</span></label>`+
     (()=>{const revSel=currentRevisions().find(r=>r.id===d.revision_id);const ct=revSel?.coverage_targets;if(!ct||!Object.keys(ct).length)return '';const lbl={MC:'TN',YN:'Đ/S',SHORT:'TLN',ES:'TL'};return `<p class="small" style="margin:8px 0 0;color:#0267b1">✓ Áp dụng tỉ lệ theo dạng của đề cương: <strong>${esc(Object.entries(ct).map(([t,v])=>`${lbl[t]||t} ${v}%`).join(', '))}</strong></p>`;})()+
     `<p id="exam-sim-note" class="small" style="margin:8px 0 0;color:#b45309"${simVal>=90?' hidden':''}>💡 Lưu ý: Quy chuẩn kiểm định chính thức khuyến nghị ≥ 90%. Mức dưới 90% vẫn tạo đề bình thường ở chế độ linh hoạt.</p>`+
    `</div>`
@@ -6451,6 +6454,7 @@ function renderExams(){
  }
  document.querySelectorAll('[data-exam-sim-preset]').forEach(btn=>{btn.onclick=()=>applyExamSim(btn.dataset.examSimPreset);});
  if($('#exam-sim-mode'))$('#exam-sim-mode').onchange=e=>{d.similarity_mode=e.target.value;};
+ if($('#exam-keep-es-rev'))$('#exam-keep-es-rev').onchange=e=>{d.keep_es_in_revision=e.target.checked;saveBrowserExamDraft();};
  ['title','duration','seed'].forEach(k=>{const el=$('#exam-'+k);if(el)el.oninput=()=>{readExamInputs();updateGenerationState();};});
  if($('#add-matrix-row'))$('#add-matrix-row').onclick=()=>{readExamInputs();const avail=instructionalLessons(d.grade,undefined,{includeElective:d.exam_type==='TX'});d.blueprint.push({lesson_code:avail[0]?.lesson_code||'',type:'MC',level:'Biết',count:1,points_per_question:.25});renderExams();};
  if($('#matrix-table'))$('#matrix-table').onchange=event=>{const el=event.target;if(!el.dataset.row||locked)return;const i=Number(el.dataset.row),key=el.dataset.key;d.blueprint[i][key]=['count','points_per_question'].includes(key)?Number(el.value):el.value;if(key==='type')d.blueprint[i].level=C.levelAfterTypeChange(d.blueprint[i].level,el.value);readExamInputs();renderExams();};
@@ -6529,7 +6533,7 @@ async function promptPermuteExam(id){
    if(res.exams)store.exams=res.exams;
    const made=res.result?.exams||[];
    const key=C.permutationAnswerKey([ex,...made]);
-   $d('#perm-result').innerHTML=`<div class="callout" style="margin-top:12px"><strong>Đã tạo ${made.length} mã đề: ${made.map(e=>esc(e.exam_code)).join(', ')}.</strong> Bảng đáp án tổng hợp (dòng đầu là đề gốc; số nhỏ là số câu gốc):</div>
+   $d('#perm-result').innerHTML=`<div class="callout" style="margin-top:12px"><strong>Đã tạo ${made.length} mã đề: ${made.map(e=>esc(e.exam_code)).join(', ')}.</strong> Bảng đáp án tổng hợp (dòng đầu là đề gốc; số nhỏ là số câu gốc):<div class="actions" style="margin-top:8px"><a class="button primary" href="/api/exams/${esc(ex.id)}/combined-codes.docx">🖨️ Tải gộp ${made.length} mã đề (1 file Word)</a><a class="button" href="/api/exams/${esc(ex.id)}/answer-grid.docx">📊 Tải bảng đáp án cột đứng (.docx)</a></div></div>
     <div class="table-wrap"><table class="small"><thead><tr><th>Mã</th>${key.columns.map(c=>`<th>${esc(c.label)}</th>`).join('')}</tr></thead><tbody>${key.rows.map((r,i)=>`<tr><td><strong>${esc(i===0?'Đề gốc':r.code)}</strong></td>${r.cells.map(c=>`<td style="text-align:center">${esc(c.answer)}${i>0?`<br><span class="muted" style="font-size:10px">câu ${esc(c.source)}</span>`:''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
    renderExams();
    notify(`Đã trộn ${made.length} mã đề từ "${ex.title}". Các mã là bản nháp: hãy gửi duyệt và khóa từng mã.`);
@@ -6551,6 +6555,7 @@ function loadExamConfig(id){
   title:`${ex.title||'Đề kiểm tra'} (Mã mới)`,
   duration:Number(ex.duration||45),
   seed:String(Number(ex.seed||2026)+1),
+  keep_es_in_revision:ex.keep_es_in_revision!==false,
   flexible_mode:false,
   flexible_mode_user_set:false,
   blueprint:structuredClone(ex.blueprint||[])
@@ -6622,10 +6627,10 @@ function bindExamSetCard(){if(!$('#exam-set-card'))return;const d=examSetDefault
  if($('#generate-set'))$('#generate-set').disabled=store.busy||Boolean(p.length);
  if($('#set-warning')){$('#set-warning').hidden=!p.length;$('#set-warning').textContent=p.join('\n');}
  if($('#generate-set'))$('#generate-set').onclick=generateExamSet;}
-async function generateExamSet(){readExamInputs();const d=examSetDefaults(),p=examSetProblems();if(p.length){notify(p.join('\n'),true);return;}const name=d.title.trim()||`${periodNames[d.exam_type]} · ${subject()} ${d.grade}`,cells=setPlan().data.cells;const simPct=Math.max(0,Math.min(100,Math.round(Number(d.similarity_percent??90))));const payload={title:name,grade:Number(d.grade),exam_type:d.exam_type,duration:Number(d.duration),...examSourcePayload(),seed:d.seed,exam_count:Number(d.set_count),scope_week:currentScopeWeek(),similarity_percent:simPct,similarity_mode:d.similarity_mode||'points',...((d.similarity_mode||'points')==='points'?{ability_points:1}:{}),prefer_verified:Boolean(d.prefer_verified),flexible:Boolean(d.flexible_mode),...(d.set_rev==='auto'?{revision_counts:setCounts(cells),group_counts:d.set_group_counts||{}}:{revision_id:d.set_rev})};
+async function generateExamSet(){readExamInputs();const d=examSetDefaults(),p=examSetProblems();if(p.length){notify(p.join('\n'),true);return;}const name=d.title.trim()||`${periodNames[d.exam_type]} · ${subject()} ${d.grade}`,cells=setPlan().data.cells;const simPct=Math.max(0,Math.min(100,Math.round(Number(d.similarity_percent??90))));const payload={title:name,grade:Number(d.grade),exam_type:d.exam_type,duration:Number(d.duration),...examSourcePayload(),seed:d.seed,exam_count:Number(d.set_count),scope_week:currentScopeWeek(),similarity_percent:simPct,similarity_mode:d.similarity_mode||'points',keep_es_in_revision:d.keep_es_in_revision!==false,...((d.similarity_mode||'points')==='points'?{ability_points:1}:{}),prefer_verified:Boolean(d.prefer_verified),flexible:Boolean(d.flexible_mode),...(d.set_rev==='auto'?{revision_counts:setCounts(cells),group_counts:d.set_group_counts||{}}:{revision_id:d.set_rev})};
  await mutate('/api/exams/generate-set',payload,res=>{store.exams=res.exams_all||store.exams;store.revisions=res.revisions||store.revisions;store.activeExamViewId=res.exams?.[0]?.id;store.examSubTab='saved';renderExams();notify(`Đã tạo ${res.exams.length} đề${d.set_rev==='auto'?` và đề cương "${res.revision.title}" (${res.revision_size} câu)`:''}. Mỗi đề để ${res.outside_per_exam} câu${res.outside_points_per_exam!=null?` (${String(res.outside_points_per_exam).replace(".",",")} điểm)`:""} ngoài đề cương.`+(res.warnings?.length?'\nLưu ý: '+res.warnings.join(' '):''),Boolean(res.warnings?.length));});}
 function matrixRow(r,i,locked){const d=store.examDraft;const key=`data-row="${i}"`,disabled=locked?' disabled':'';const count=d.flexible_mode?flexCountForCell(d.grade,r.lesson_code,r.type,r.level):questions().filter(q=>q.grade===Number(d.grade)&&q.lesson_code===r.lesson_code&&q.type===r.type&&q.level===r.level&&q.review_status==='approved').length;const optsList=instructionalLessons(d.grade,undefined,{includeElective:d.exam_type==='TX'});const shownOpts=r.lesson_code&&!optsList.some(l=>l.lesson_code===r.lesson_code)?[...optsList,...lessons(d.grade).filter(l=>l.lesson_code===r.lesson_code)]:optsList;const allowedTypes=Number(d.grade)>=10?['MC','SHORT','ES']:['MC','ES'];const typeOpts=allowedTypes.includes(r.type)?allowedTypes:[...allowedTypes,r.type];return `<tr><td><select aria-label="Bài học dòng ${i+1}" ${key} data-key="lesson_code"${disabled}>${shownOpts.map(l=>opt(l.lesson_code,lessonOptionLabel(l),l.lesson_code===r.lesson_code)).join('')}</select></td><td><select aria-label="Dạng câu dòng ${i+1}" ${key} data-key="type"${disabled}>${typeOpts.map(v=>opt(v,examTypeLabel(v),v===r.type)).join('')}</select></td><td><select aria-label="Mức độ dòng ${i+1}" ${key} data-key="level"${disabled}>${C.levelOptions(r.level)}</select></td><td><input aria-label="Số câu dòng ${i+1}" ${key} data-key="count" type="number" min="1" step="1" value="${esc(r.count)}"${disabled}></td><td><input aria-label="Điểm mỗi câu dòng ${i+1}" ${key} data-key="points_per_question" type="number" min="0.01" step="0.01" value="${esc(r.points_per_question)}"${disabled}></td><td><span class="badge${count<r.count?' draft':(d.flexible_mode?' approved':'')}">${count} câu</span></td>${!locked?`<td><button type="button" class="quiet danger" data-remove-row="${i}" aria-label="Bỏ dòng ${i+1}">Bỏ</button></td>`:''}</tr>`;}
-function readExamInputs(){const d=store.examDraft;if(!$('#exam-title'))return;d.title=$('#exam-title').value;d.duration=Number($('#exam-duration').value);d.seed=$('#exam-seed').value;d.revision_id=$('#exam-revision').value;if($('#exam-sim-pct-num'))d.similarity_percent=Number($('#exam-sim-pct-num').value);if($('#exam-sim-mode'))d.similarity_mode=$('#exam-sim-mode').value;}
+function readExamInputs(){const d=store.examDraft;if(!$('#exam-title'))return;d.title=$('#exam-title').value;d.duration=Number($('#exam-duration').value);d.seed=$('#exam-seed').value;d.revision_id=$('#exam-revision').value;if($('#exam-sim-pct-num'))d.similarity_percent=Number($('#exam-sim-pct-num').value);if($('#exam-sim-mode'))d.similarity_mode=$('#exam-sim-mode').value;if($('#exam-keep-es-rev'))d.keep_es_in_revision=$('#exam-keep-es-rev').checked;}
 function generationProblems(){const d=store.examDraft,t=selectedTemplate(),rows=examRows(),summary=C.blueprintSummary(rows),p=[];if(C.templateBlocked(t))p.push('Chưa thể tạo đề từ ma trận này: các phần Đúng/Sai hoặc tự luận còn cần xác minh. Xem căn cứ ma trận phía trên. Có thể chọn kiểm tra Thường xuyên để tự thiết lập.');if(needsSource(d.grade,d.exam_type)&&!t&&!d.matrix_id)p.push('Kì kiểm tra này cần ma trận nguồn đã xác minh.');if(d.matrix_id){const pl=examPlan();if(!pl||pl.loading)p.push('Đang đọc ma trận…');else if(pl.error)p.push(pl.error);}if(!rows.length)p.push('Thêm ít nhất một dòng phân bố câu hỏi.');if(summary.points!==10)p.push(`Tổng hiện tại ${summary.points} điểm; cần đúng 10 điểm.`);if(rows.some(r=>!Number.isInteger(Number(r.count))||Number(r.count)<1||Number(r.points_per_question)<=0))p.push('Số câu phải là số nguyên dương và điểm mỗi câu phải lớn hơn 0.');return p;}
 function updateGenerationState(){if(!$('#generate-exam'))return;const p=generationProblems();$('#generate-exam').disabled=store.busy||Boolean(p.length);$('#generation-warning').hidden=!p.length;$('#generation-warning').textContent=p.join('\n');}
 async function generateExam(event){
@@ -6634,7 +6639,7 @@ async function generateExam(event){
  if(p.length){notify(p.join('\n'),true);return;}
  const hasRev=Boolean(d.revision_id);
  const simPct=hasRev?Math.max(0,Math.min(100,Math.round(Number(d.similarity_percent??90)))):90;
- const payload={title:d.title.trim(),grade:Number(d.grade),exam_type:d.exam_type,duration:Number(d.duration),...examSourcePayload(),revision_id:d.revision_id||null,seed:d.seed,similarity_percent:simPct,similarity_mode:hasRev?(d.similarity_mode||'points'):'min',...(hasRev&&(d.similarity_mode||'points')==='points'?{ability_points:1}:{}),scope_week:currentScopeWeek(),prefer_verified:Boolean(d.prefer_verified),flexible:Boolean(d.flexible_mode)};
+ const payload={title:d.title.trim(),grade:Number(d.grade),exam_type:d.exam_type,duration:Number(d.duration),...examSourcePayload(),revision_id:d.revision_id||null,seed:d.seed,similarity_percent:simPct,similarity_mode:hasRev?(d.similarity_mode||'points'):'min',keep_es_in_revision:d.keep_es_in_revision!==false,...(hasRev&&(d.similarity_mode||'points')==='points'?{ability_points:1}:{}),scope_week:currentScopeWeek(),prefer_verified:Boolean(d.prefer_verified),flexible:Boolean(d.flexible_mode)};
  if(!payload.title){notify('Nhập tên đề kiểm tra trước khi tạo.',true);return;}
  const genBtn=$('#generate-exam'),origTxt=genBtn?.textContent;
  if(genBtn){genBtn.disabled=true;genBtn.textContent='⏳ Đang tạo đề…';}

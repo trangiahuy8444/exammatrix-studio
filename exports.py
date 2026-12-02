@@ -5,6 +5,8 @@ import io
 import json
 import re
 import base64
+import unicodedata
+from functools import lru_cache
 from pathlib import Path
 from html import escape
 from bank_service import ServiceError
@@ -27,8 +29,8 @@ def point_label(value):
     return f'{value:g}'.replace('.', ',') if isinstance(value, (int, float)) else str(value)
 
 
-def _add_numpages_field(paragraph, font_size):
-    """Trường NUMPAGES của Word, hiển thị 2 chữ số như mẫu "(Đề thi có 04 trang)"."""
+def _add_numpages_field(paragraph, font_size, field_name='NUMPAGES'):
+    """Trường NUMPAGES/SECTIONPAGES của Word, hiển thị 2 chữ số như mẫu "(Đề thi có 04 trang)"."""
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
     from docx.shared import Pt
@@ -37,7 +39,7 @@ def _add_numpages_field(paragraph, font_size):
         run._r.append(child); return run
     begin = OxmlElement('w:fldChar'); begin.set(qn('w:fldCharType'), 'begin'); run_with(begin)
     instr = OxmlElement('w:instrText'); instr.set(qn('xml:space'), 'preserve')
-    instr.text = ' NUMPAGES \\# "00" '; run_with(instr)
+    instr.text = f' {field_name} \\# "00" '; run_with(instr)
     sep = OxmlElement('w:fldChar'); sep.set(qn('w:fldCharType'), 'separate'); run_with(sep)
     shown = paragraph.add_run('01'); shown.italic = True; shown.font.size = Pt(font_size)
     end = OxmlElement('w:fldChar'); end.set(qn('w:fldCharType'), 'end'); run_with(end)
@@ -151,6 +153,131 @@ def _set_cell_margins(cell, top=50, bottom=50, left=80, right=80):
         </w:tcMar>
     """)
     tcPr.append(tcMar)
+
+
+def _set_cell_valign(cell, val="center"):
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls, qn
+    tcPr = cell._tc.get_or_add_tcPr()
+    for old in list(tcPr.findall(qn("w:vAlign"))):
+        tcPr.remove(old)
+    tcPr.append(parse_xml(f'<w:vAlign {nsdecls("w")} w:val="{val}"/>'))
+
+
+_VIET_DIACRITIC_RE = re.compile(
+    r'[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]',
+    re.IGNORECASE,
+)
+_CODE_OR_URL_RE = re.compile(
+    r'(?:https?://|www\.|\.[a-z]{2,4}\b|[=+\-*/<>^]|::|//|\*\*|\w+\s*\(|\{|\}|\[|\])',
+    re.IGNORECASE,
+)
+_NUMERIC_UNIT_RE = re.compile(
+    r'^[\d\s.,:/+\-*%()]+(?:\s*(?:bit|byte|bytes|B|KB|MB|GB|TB|Hz|KHz|MHz|GHz|px|pt|cm|mm|m|km|s|ms|%))?$',
+    re.IGNORECASE,
+)
+
+
+def _normalize_option_period(text):
+    """Thêm dấu chấm cuối phương án văn xuôi; giữ nguyên mã, số, tên miền, đuôi tệp và từ đơn."""
+    s = str(text or '').rstrip()
+    if not s:
+        return ''
+    if '\n' in s or '`' in s or '|' in s:
+        return s
+    if s[-1] in '.?!:;…,)”"\'':
+        return s
+    if s.startswith(('.', '>>>', '<', '#', '/', '=')):
+        return s
+    if _NUMERIC_UNIT_RE.match(s):
+        return s
+    if _CODE_OR_URL_RE.search(s):
+        return s
+    tokens = s.split()
+    if len(tokens) < 2:
+        return s
+    if len(tokens) == 2 and not _VIET_DIACRITIC_RE.search(s):
+        return s
+    return s + '.'
+
+
+def _normalize_rubric_period(text):
+    """Thêm dấu chấm cuối ý hướng dẫn chấm dạng câu/cụm từ; giữ nguyên tiêu đề và biểu thức mã."""
+    s = str(text or '').rstrip()
+    if not s or '\n' in s or '`' in s or '|' in s:
+        return s
+    if s[-1] in '.?!:;…,)”"\'' or re.search(r'(?:^|\s)(?:đ|điểm)$', s, re.IGNORECASE):
+        return s
+    if _NUMERIC_UNIT_RE.match(s) or _CODE_OR_URL_RE.search(s):
+        return s
+    tokens = s.split()
+    if len(tokens) < 2:
+        return s
+    if len(tokens) == 2 and not _VIET_DIACRITIC_RE.search(s):
+        return s
+    return s + '.'
+
+
+@lru_cache(maxsize=8)
+def _load_pil_tnr(pt_int, bold):
+    try:
+        from PIL import ImageFont
+        candidates = (
+            ['/System/Library/Fonts/Supplemental/Times New Roman Bold.ttf', '/Library/Fonts/Times New Roman Bold.ttf']
+            if bold else
+            ['/System/Library/Fonts/Supplemental/Times New Roman.ttf', '/Library/Fonts/Times New Roman.ttf']
+        )
+        for path in candidates:
+            if Path(path).exists():
+                return ImageFont.truetype(path, pt_int)
+    except Exception:
+        return None
+    return None
+
+
+_TNR_CHAR_EM = {
+    ' ': 0.25, '!': 0.33, '"': 0.41, '#': 0.50, '$': 0.50, '%': 0.83, '&': 0.78, "'": 0.18,
+    '(': 0.33, ')': 0.33, '*': 0.50, '+': 0.56, ',': 0.25, '-': 0.33, '.': 0.25, '/': 0.28,
+    ':': 0.28, ';': 0.28, '<': 0.56, '=': 0.56, '>': 0.56, '?': 0.44, '@': 0.92,
+    '[': 0.33, '\\': 0.28, ']': 0.33, '^': 0.47, '_': 0.50, '`': 0.33, '{': 0.48, '|': 0.20, '}': 0.48, '~': 0.54,
+    'a': 0.44, 'b': 0.50, 'c': 0.44, 'd': 0.50, 'e': 0.44, 'f': 0.33, 'g': 0.50, 'h': 0.50,
+    'i': 0.28, 'j': 0.28, 'k': 0.50, 'l': 0.28, 'm': 0.78, 'n': 0.50, 'o': 0.50, 'p': 0.50,
+    'q': 0.50, 'r': 0.33, 's': 0.39, 't': 0.28, 'u': 0.50, 'v': 0.50, 'w': 0.72, 'x': 0.50,
+    'y': 0.50, 'z': 0.44,
+    'A': 0.72, 'B': 0.67, 'C': 0.67, 'D': 0.72, 'E': 0.61, 'F': 0.56, 'G': 0.72, 'H': 0.72,
+    'I': 0.33, 'J': 0.39, 'K': 0.72, 'L': 0.61, 'M': 0.89, 'N': 0.72, 'O': 0.72, 'P': 0.56,
+    'Q': 0.72, 'R': 0.67, 'S': 0.56, 'T': 0.61, 'U': 0.72, 'V': 0.72, 'W': 0.94, 'X': 0.72,
+    'Y': 0.72, 'Z': 0.61,
+}
+
+
+def _estimate_tnr_width_cm(text, pt=11.0, bold=False):
+    """Ước lượng độ rộng hiển thị Times New Roman (cm); ưu tiên Pillow nếu có, fallback thuần Python."""
+    s = str(text or '')
+    if not s:
+        return 0.0
+    font = _load_pil_tnr(int(round(pt * 4)), bold)
+    if font is not None:
+        bbox = font.getbbox(s)
+        px = (bbox[2] - bbox[0]) / 4.0
+        return (px * 2.54 / 72.0)
+    total_em = 0.0
+    for ch in unicodedata.normalize('NFD', s):
+        if unicodedata.category(ch) == 'Mn':
+            continue
+        if ch in ('đ', 'Đ'):
+            total_em += 0.50 if ch == 'đ' else 0.72
+        elif ch.isdigit():
+            total_em += 0.50
+        elif ch in _TNR_CHAR_EM:
+            total_em += _TNR_CHAR_EM[ch]
+        elif ch.isupper():
+            total_em += 0.68
+        else:
+            total_em += 0.48
+    if bold:
+        total_em *= 1.06
+    return total_em * (pt * 2.54 / 72.0)
 
 
 def _clean_question_text(text):
@@ -332,18 +459,20 @@ def _add_rubric(new_paragraph, criterion, suffix='', marker='– ', base_cm=0.0,
     if len(lines) == 1:
         p = new_paragraph()
         _hanging(p, base_cm + 0.5, 0.5)
-        p.add_run(f'{marker}{lines[0][1]}{suffix}').font.size = Pt(size)
+        body = _normalize_rubric_period(lines[0][1])
+        p.add_run(f'{marker}{body}{suffix}').font.size = Pt(size)
         return
     for i, (level, line) in enumerate(lines):
         p = new_paragraph()
         p.paragraph_format.space_after = Pt(1)
         if level == 0:
             _hanging(p, base_cm, 0)
-            run = p.add_run(line + (suffix if i == 0 else ''))
+            body = line if line.endswith(':') else _normalize_rubric_period(line)
+            run = p.add_run(body + (suffix if i == 0 else ''))
             run.bold = True
         else:
             _hanging(p, base_cm + 0.5 * level, 0.4)
-            run = p.add_run(('– ' if level == 1 else '+ ') + line)
+            run = p.add_run(('– ' if level == 1 else '+ ') + _normalize_rubric_period(line))
         run.font.size = Pt(size)
 
 
@@ -396,72 +525,84 @@ def _question_html(esc, text):
     return head, ''.join(rest)
 
 
-def _format_mc_docx(doc, options, keep_with_next=True):
+def _format_mc_docx(doc, options, keep_with_next=True, content_width_cm=None):
     from docx.shared import Cm, Pt
     from docx.enum.text import WD_TAB_ALIGNMENT
-    opts = [_clean_question_text(x) for x in options]
+    opts = [
+        _normalize_option_period(_clean_question_text(x)) if '\n' not in str(x or '') else _clean_question_text(x)
+        for x in options
+    ]
     if not opts:
         return []
-    lengths = [len(x) for x in opts]
-    max_len = max(lengths) if lengths else 0
-    total_len = sum(lengths)
     created = []
+    if content_width_cm is not None:
+        page_w_cm = float(content_width_cm)
+    elif doc.sections:
+        sec = doc.sections[-1]
+        page_w_cm = (sec.page_width - sec.left_margin - sec.right_margin) / 360000.0
+        if page_w_cm > 24.5:
+            page_w_cm = 24.0
+    else:
+        page_w_cm = 16.5
+
+    left_indent = 0.5
+    usable = max(10.0, page_w_cm - left_indent)
+    single_line = all('\n' not in x for x in opts)
+    widths_cm = [
+        _estimate_tnr_width_cm(f'{chr(65 + i)}. ', 11.0, bold=True) + _estimate_tnr_width_cm(opt, 11.0, bold=False)
+        for i, opt in enumerate(opts)
+    ]
+    max_w = max(widths_cm) if widths_cm else 0.0
+    col4_limit = usable / 4.0 - 0.45
+    col2_limit = usable / 2.0 - 0.55
 
     # 1 line (4 options on 1 line):
-    if len(opts) == 4 and max_len <= 16 and total_len <= 65:
+    if single_line and len(opts) == 4 and max_w <= col4_limit:
         p = doc.add_paragraph()
-        p.paragraph_format.left_indent = Cm(0.5)
+        p.paragraph_format.left_indent = Cm(left_indent)
         p.paragraph_format.space_before = Pt(0)
         p.paragraph_format.space_after = Pt(2)
-        p.paragraph_format.keep_with_next = True
-        p.paragraph_format.tab_stops.add_tab_stop(Cm(4.25), WD_TAB_ALIGNMENT.LEFT)
-        p.paragraph_format.tab_stops.add_tab_stop(Cm(8.5), WD_TAB_ALIGNMENT.LEFT)
-        p.paragraph_format.tab_stops.add_tab_stop(Cm(12.75), WD_TAB_ALIGNMENT.LEFT)
+        p.paragraph_format.keep_with_next = False
+        step = usable / 4.0
+        for k in (1, 2, 3):
+            p.paragraph_format.tab_stops.add_tab_stop(Cm(left_indent + step * k), WD_TAB_ALIGNMENT.LEFT)
         for i, opt in enumerate(opts):
             if i > 0:
-                p.add_run('\t')
+                p.add_run('\t').font.size = Pt(11)
             r_lbl = p.add_run(f'{chr(65+i)}. ')
             r_lbl.bold = True
-            p.add_run(opt)
+            r_lbl.font.size = Pt(11)
+            p.add_run(opt).font.size = Pt(11)
         created.append(p)
-    # 2 lines (2 options per line):
-    elif len(opts) == 4 and max_len <= 38:
-        p1 = doc.add_paragraph()
-        p1.paragraph_format.left_indent = Cm(0.5)
-        p1.paragraph_format.space_before = Pt(0)
-        p1.paragraph_format.space_after = Pt(1.5)
-        p1.paragraph_format.keep_with_next = True
-        p1.paragraph_format.tab_stops.add_tab_stop(Cm(8.5), WD_TAB_ALIGNMENT.LEFT)
-        r_l1 = p1.add_run('A. '); r_l1.bold = True
-        p1.add_run(opts[0])
-        p1.add_run('\t')
-        r_l2 = p1.add_run('B. '); r_l2.bold = True
-        p1.add_run(opts[1])
-        created.append(p1)
-
-        p2 = doc.add_paragraph()
-        p2.paragraph_format.left_indent = Cm(0.5)
-        p2.paragraph_format.space_before = Pt(0)
-        p2.paragraph_format.space_after = Pt(2)
-        p2.paragraph_format.keep_with_next = True
-        p2.paragraph_format.tab_stops.add_tab_stop(Cm(8.5), WD_TAB_ALIGNMENT.LEFT)
-        r_l3 = p2.add_run('C. '); r_l3.bold = True
-        p2.add_run(opts[2])
-        p2.add_run('\t')
-        r_l4 = p2.add_run('D. '); r_l4.bold = True
-        p2.add_run(opts[3])
-        created.append(p2)
+    # 2 lines (2 options per line: A/B, C/D):
+    elif single_line and len(opts) == 4 and max_w <= col2_limit:
+        mid_tab = Cm(left_indent + usable / 2.0)
+        for row_idx, pair in enumerate(((0, 1), (2, 3))):
+            p_row = doc.add_paragraph()
+            p_row.paragraph_format.left_indent = Cm(left_indent)
+            p_row.paragraph_format.space_before = Pt(0)
+            p_row.paragraph_format.space_after = Pt(1.5 if row_idx == 0 else 2)
+            p_row.paragraph_format.keep_with_next = (row_idx == 0)
+            p_row.paragraph_format.tab_stops.add_tab_stop(mid_tab, WD_TAB_ALIGNMENT.LEFT)
+            a_i, b_i = pair
+            r_la = p_row.add_run(f'{chr(65+a_i)}. '); r_la.bold = True; r_la.font.size = Pt(11)
+            p_row.add_run(opts[a_i]).font.size = Pt(11)
+            p_row.add_run('\t').font.size = Pt(11)
+            r_lb = p_row.add_run(f'{chr(65+b_i)}. '); r_lb.bold = True; r_lb.font.size = Pt(11)
+            p_row.add_run(opts[b_i]).font.size = Pt(11)
+            created.append(p_row)
     # 4 lines (1 option per line):
     else:
         for i, text in enumerate(opts):
             p = doc.add_paragraph()
-            p.paragraph_format.left_indent = Cm(0.5)
+            p.paragraph_format.left_indent = Cm(left_indent)
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after = Pt(1.5)
-            p.paragraph_format.keep_with_next = True if i < len(opts) - 1 else False
+            p.paragraph_format.keep_with_next = i < len(opts) - 1
             r_lbl = p.add_run(f'{chr(65+i)}. ')
             r_lbl.bold = True
-            p.add_run(text)
+            r_lbl.font.size = Pt(11)
+            p.add_run(text).font.size = Pt(11)
             created.append(p)
     if created:
         # Keep a stem with its own choices, never chain it to the next question.
@@ -470,17 +611,20 @@ def _format_mc_docx(doc, options, keep_with_next=True):
 
 
 def _format_mc_html(options):
-    opts = [escape(str(x).strip(), quote=True) for x in options]
+    opts = [_normalize_option_period(str(x).strip()) for x in options]
     if not opts:
         return ''
-    lengths = [len(x) for x in opts]
-    max_len = max(lengths) if lengths else 0
-    total_len = sum(lengths)
-    if len(opts) == 4 and max_len <= 16 and total_len <= 65:
-        return '<div class="options-grid cols-4">' + ''.join(f'<p class="option"><strong>{chr(65+i)}.</strong> {v}</p>' for i, v in enumerate(opts)) + '</div>'
-    elif len(opts) == 4 and max_len <= 38:
-        return '<div class="options-grid cols-2">' + ''.join(f'<p class="option"><strong>{chr(65+i)}.</strong> {v}</p>' for i, v in enumerate(opts)) + '</div>'
-    return ''.join(f'<p class="option"><strong>{chr(65+i)}.</strong> {v}</p>' for i, v in enumerate(opts))
+    esc_opts = [escape(v, quote=True) for v in opts]
+    widths_cm = [
+        _estimate_tnr_width_cm(f'{chr(65 + i)}. ', 12.0, bold=True) + _estimate_tnr_width_cm(opt, 12.0, bold=False)
+        for i, opt in enumerate(opts)
+    ]
+    max_w = max(widths_cm) if widths_cm else 0.0
+    if len(opts) == 4 and max_w <= 3.7:
+        return '<div class="options-grid cols-4">' + ''.join(f'<p class="option"><strong>{chr(65+i)}.</strong> {v}</p>' for i, v in enumerate(esc_opts)) + '</div>'
+    elif len(opts) == 4 and max_w <= 7.6:
+        return '<div class="options-grid cols-2">' + ''.join(f'<p class="option"><strong>{chr(65+i)}.</strong> {v}</p>' for i, v in enumerate(esc_opts)) + '</div>'
+    return ''.join(f'<p class="option"><strong>{chr(65+i)}.</strong> {v}</p>' for i, v in enumerate(esc_opts))
 
 
 def _html(record, answers, revision):
@@ -618,17 +762,115 @@ def _apply_school_page_rules(doc):
                 start += span
 
 
-def _docx(record, answers, revision):
-    try:
-        from docx import Document
-        from docx.shared import Cm, Pt, RGBColor
-        from docx.enum.section import WD_ORIENT
-        from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
-        from docx.enum.table import WD_TABLE_ALIGNMENT
-        from docx.oxml import OxmlElement, parse_xml
-        from docx.oxml.ns import qn, nsdecls
-    except ImportError as exc:
-        raise ServiceError('Chưa tìm thấy python-docx. Hãy chạy máy chủ bằng Python trong bộ công cụ Codex.', status=409) from exc
+def _add_essay_rubric_table(doc, es_questions):
+    """Tạo bảng hướng dẫn chấm tự luận chuẩn 3 cột (gộp ô Câu theo chiều dọc)."""
+    from docx.shared import Cm, Pt
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.enum.table import WD_TABLE_ALIGNMENT
+    from docx.oxml import OxmlElement
+
+    t_es = doc.add_table(rows=1, cols=3)
+    t_es.alignment = WD_TABLE_ALIGNMENT.CENTER
+    t_es.autofit = False
+    _set_table_borders(t_es, val='single', sz='4', color='B0C0D0')
+    widths_es = [2.8, 18.4, 2.8]
+    for c, text, w in zip(t_es.rows[0].cells, ['Câu / Ý', 'Nội dung yêu cầu / Tiêu chí chấm', 'Điểm'], widths_es):
+        c.width = Cm(w)
+        c.text = text
+        _set_cell_bg(c, 'EBF0FA')
+        _set_cell_valign(c, 'center')
+        _set_cell_margins(c, top=50, bottom=50, left=70, right=70)
+        c.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+        if c.paragraphs[0].runs:
+            c.paragraphs[0].runs[0].bold = True
+            c.paragraphs[0].runs[0].font.size = Pt(11)
+    t_es.rows[0]._tr.get_or_add_trPr().append(OxmlElement('w:tblHeader'))
+    t_es.rows[0]._tr.get_or_add_trPr().append(OxmlElement('w:cantSplit'))
+
+    for q_idx, q in enumerate(es_questions, 1):
+        group_start = len(t_es.rows)
+        slot = q.get('slot_number', q_idx)
+        q_pts = q.get('points', 1.0)
+        max_score = q.get('max_score', 1.0) or 1.0
+        scale = q_pts / max_score
+        rubrics = q.get('rubric', [])
+
+        rubric_start = len(t_es.rows)
+        if rubrics:
+            for idx, rub in enumerate(rubrics):
+                r_cells = t_es.add_row().cells
+                for c, w in zip(r_cells, widths_es):
+                    c.width = Cm(w)
+                    _set_cell_margins(c, top=50, bottom=50, left=70, right=70)
+                if idx == 0:
+                    r_cells[0].text = f"Câu {slot}\n({point_label(q_pts)} đ)"
+                    r_cells[0].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    if r_cells[0].paragraphs[0].runs:
+                        r_cells[0].paragraphs[0].runs[0].bold = True
+                        r_cells[0].paragraphs[0].runs[0].font.size = Pt(11)
+                else:
+                    r_cells[0].text = ""
+                _set_cell_valign(r_cells[0], 'center')
+                _set_cell_valign(r_cells[1], 'top')
+                _add_rubric(_cell_paragraphs(r_cells[1]), rub.get('criterion', ''), size=11)
+                r_cells[2].text = f"{point_label(rub.get('points', 0.25) * scale)} điểm"
+                r_cells[2].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+                if r_cells[2].paragraphs[0].runs:
+                    r_cells[2].paragraphs[0].runs[0].font.size = Pt(11)
+                _set_cell_valign(r_cells[2], 'center')
+            rubric_end = len(t_es.rows) - 1
+            if rubric_end > rubric_start:
+                merged = t_es.rows[rubric_start].cells[0].merge(t_es.rows[rubric_end].cells[0])
+                _set_cell_valign(merged, 'center')
+                for extra in list(merged.paragraphs[1:]):
+                    if not extra.text.strip():
+                        extra._element.getparent().remove(extra._element)
+        else:
+            r_cells = t_es.add_row().cells
+            for c, w in zip(r_cells, widths_es):
+                c.width = Cm(w)
+                _set_cell_margins(c, top=50, bottom=50, left=70, right=70)
+            r_cells[0].text = f"Câu {slot}\n({point_label(q_pts)} đ)"
+            r_cells[0].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+            if r_cells[0].paragraphs[0].runs:
+                r_cells[0].paragraphs[0].runs[0].bold = True
+                r_cells[0].paragraphs[0].runs[0].font.size = Pt(11)
+            ans_text = q.get('sample_answer') or q.get('answer') or 'Học sinh trình bày đúng nội dung bài học.'
+            r_cells[1].text = ans_text
+            if r_cells[1].paragraphs[0].runs:
+                r_cells[1].paragraphs[0].runs[0].font.size = Pt(11)
+            r_cells[2].text = f"{point_label(q_pts)} điểm"
+            r_cells[2].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+            if r_cells[2].paragraphs[0].runs:
+                r_cells[2].paragraphs[0].runs[0].font.size = Pt(11)
+            _set_cell_valign(r_cells[0], 'center')
+            _set_cell_valign(r_cells[1], 'top')
+            _set_cell_valign(r_cells[2], 'center')
+
+        if q.get('equivalent_answer_policy'):
+            r_cells = t_es.add_row().cells
+            merged_pol = r_cells[0].merge(r_cells[2])
+            merged_pol.width = Cm(24.0)
+            _set_cell_margins(merged_pol, top=40, bottom=40, left=70, right=70)
+            merged_pol.text = f"Lưu ý: {_scaled_policy(q)}"
+            if merged_pol.paragraphs[0].runs:
+                merged_pol.paragraphs[0].runs[0].italic = True
+                merged_pol.paragraphs[0].runs[0].font.size = Pt(10.5)
+            _set_cell_bg(merged_pol, 'F9FAFC')
+
+        for ri in range(group_start, len(t_es.rows)):
+            row = t_es.rows[ri]
+            row._tr.get_or_add_trPr().append(OxmlElement('w:cantSplit'))
+            for cell in row.cells:
+                for paragraph in cell.paragraphs:
+                    paragraph.paragraph_format.keep_with_next = ri < len(t_es.rows) - 1
+    return t_es
+
+
+def _init_exam_doc_shell(record):
+    from docx import Document
+    from docx.shared import Cm, Pt
+    from docx.enum.section import WD_ORIENT
     doc = Document()
     section = doc.sections[0]
     section.orientation = WD_ORIENT.PORTRAIT
@@ -647,7 +889,18 @@ def _docx(record, answers, revision):
     for prop in ('author', 'last_modified_by', 'comments', 'subject', 'keywords', 'category', 'identifier'):
         setattr(doc.core_properties, prop, '')
     doc.core_properties.title = record.get('title', '')
+    return doc
 
+
+def _render_exam_into_doc(doc, section, record, answers, revision, total_field='NUMPAGES'):
+    from docx.shared import Cm, Pt, RGBColor
+    from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
+    from docx.enum.table import WD_TABLE_ALIGNMENT
+    from docx.oxml import OxmlElement, parse_xml
+    from docx.oxml.ns import qn, nsdecls
+
+    section.header.is_linked_to_previous = False
+    section.footer.is_linked_to_previous = False
     if revision and record.get('school_profile', True):
         # Banner là đầu trang trực quan của trang đầu, không lặp/cắt ở các trang sau.
         for paragraph in section.header.paragraphs:
@@ -736,7 +989,7 @@ def _docx(record, answers, revision):
             r_r = p_r.add_run(f"{exam_heading(record.get('exam_type', 'GK1'))}\nNĂM HỌC {s_year}\n")
             r_r.bold = True; r_r.font.size = Pt(11)
             r_r_sub = p_r.add_run("(Đề thi có "); r_r_sub.italic = True; r_r_sub.font.size = Pt(9.5)
-            _add_numpages_field(p_r, 9.5)
+            _add_numpages_field(p_r, 9.5, field_name=total_field)
             r_r_end = p_r.add_run(" trang)"); r_r_end.italic = True; r_r_end.font.size = Pt(9.5)
 
             p_sub = doc.add_paragraph(); p_sub.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -827,30 +1080,41 @@ def _docx(record, answers, revision):
             r_sec = p_sec.add_run(f"PHẦN {next(part_numbers)}. ĐÁP ÁN TRẮC NGHIỆM KHÁCH QUAN")
             r_sec.bold = True; r_sec.font.size = Pt(12)
 
-            for start_idx in range(0, len(mc_questions), 10):
-                chunk = mc_questions[start_idx:start_idx + 10]
+            chunk_size = 14 if len(mc_questions) >= 20 else 10
+            for start_idx in range(0, len(mc_questions), chunk_size):
+                chunk = mc_questions[start_idx:start_idx + chunk_size]
                 t_mc = doc.add_table(rows=2, cols=len(chunk) + 1)
                 t_mc.alignment = WD_TABLE_ALIGNMENT.CENTER; t_mc.autofit = False
                 _set_table_borders(t_mc, val='single', sz='4', color='B0C0D0')
-                t_mc.rows[0].cells[0].width = Cm(1.6); t_mc.rows[1].cells[0].width = Cm(1.6)
+                label_w = 1.8
+                col_w = round(min(1.5, (24.0 - label_w) / len(chunk)), 2)
+                t_mc.rows[0].cells[0].width = Cm(label_w); t_mc.rows[1].cells[0].width = Cm(label_w)
                 t_mc.rows[0].cells[0].text = "Câu"; t_mc.rows[1].cells[0].text = "Đ/A"
                 _set_cell_bg(t_mc.rows[0].cells[0], 'EBF0FA')
                 _set_cell_bg(t_mc.rows[1].cells[0], 'F5F7FA')
                 for r_idx in (0, 1):
-                    t_mc.rows[r_idx].cells[0].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    if t_mc.rows[r_idx].cells[0].paragraphs[0].runs:
-                        t_mc.rows[r_idx].cells[0].paragraphs[0].runs[0].bold = True
+                    c_lbl = t_mc.rows[r_idx].cells[0]
+                    _set_cell_valign(c_lbl, 'center')
+                    _set_cell_margins(c_lbl, top=45, bottom=45, left=35, right=35)
+                    c_lbl.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    if c_lbl.paragraphs[0].runs:
+                        c_lbl.paragraphs[0].runs[0].bold = True
+                        c_lbl.paragraphs[0].runs[0].font.size = Pt(10.5)
+                    t_mc.rows[r_idx]._tr.get_or_add_trPr().append(OxmlElement('w:cantSplit'))
                 for ci, q in enumerate(chunk, 1):
                     c0 = t_mc.rows[0].cells[ci]; c1 = t_mc.rows[1].cells[ci]
-                    c0.width = Cm(1.4); c1.width = Cm(1.4)
+                    c0.width = Cm(col_w); c1.width = Cm(col_w)
                     c0.text = str(q.get('slot_number', start_idx + ci))
                     corr = chr(65 + q['correct']) if 'correct' in q and isinstance(q['correct'], int) and 0 <= q['correct'] <= 25 else 'A'
                     c1.text = corr
                     _set_cell_bg(c0, 'EBF0FA')
-                    c0.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    c1.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    if c0.paragraphs[0].runs: c0.paragraphs[0].runs[0].bold = True
-                    if c1.paragraphs[0].runs: c1.paragraphs[0].runs[0].bold = True
+                    for cell_i in (c0, c1):
+                        _set_cell_valign(cell_i, 'center')
+                        _set_cell_margins(cell_i, top=45, bottom=45, left=35, right=35)
+                        cell_i.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+                        if cell_i.paragraphs[0].runs:
+                            cell_i.paragraphs[0].runs[0].bold = True
+                            cell_i.paragraphs[0].runs[0].font.size = Pt(10.5)
                 p_sp = doc.add_paragraph()
                 p_sp.paragraph_format.space_before = Pt(0); p_sp.paragraph_format.space_after = Pt(2)
 
@@ -931,61 +1195,7 @@ def _docx(record, answers, revision):
             r_sec = p_sec.add_run(f"PHẦN {next(part_numbers)}. HƯỚNG DẪN CHẤM VÀ THANG ĐIỂM TỰ LUẬN")
             r_sec.bold = True; r_sec.font.size = Pt(12)
 
-            t_es = doc.add_table(rows=1, cols=3)
-            t_es.alignment = WD_TABLE_ALIGNMENT.CENTER; t_es.autofit = False
-            _set_table_borders(t_es, val='single', sz='4', color='B0C0D0')
-            widths_es = [2.5, 11.5, 2.0]
-            for c, text, w in zip(t_es.rows[0].cells, ['Câu / Ý', 'Nội dung yêu cầu / Tiêu chí chấm', 'Điểm'], widths_es):
-                c.width = Cm(w); c.text = text; _set_cell_bg(c, 'EBF0FA')
-                c.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-                if c.paragraphs[0].runs: c.paragraphs[0].runs[0].bold = True
-            repeat_es = OxmlElement('w:tblHeader'); t_es.rows[0]._tr.get_or_add_trPr().append(repeat_es)
-
-            for q in es_questions:
-                group_start = len(t_es.rows)
-                slot = q.get('slot_number', '')
-                q_pts = q.get('points', 1.0)
-                max_score = q.get('max_score', 1.0) or 1.0
-                scale = q_pts / max_score
-                rubrics = q.get('rubric', [])
-
-                if rubrics:
-                    for idx, rub in enumerate(rubrics):
-                        r_cells = t_es.add_row().cells
-                        for c, w in zip(r_cells, widths_es): c.width = Cm(w)
-                        if idx == 0:
-                            r_cells[0].text = f"Câu {slot}\n({point_label(q_pts)} đ)"
-                            r_cells[0].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-                            if r_cells[0].paragraphs[0].runs: r_cells[0].paragraphs[0].runs[0].bold = True
-                        else:
-                            r_cells[0].text = ""
-                        _add_rubric(_cell_paragraphs(r_cells[1]), rub.get('criterion', ''), size=11)
-                        r_cells[2].text = f"{point_label(rub.get('points', 0.25) * scale)} điểm"
-                        r_cells[2].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-                else:
-                    r_cells = t_es.add_row().cells
-                    for c, w in zip(r_cells, widths_es): c.width = Cm(w)
-                    r_cells[0].text = f"Câu {slot}\n({point_label(q_pts)} đ)"
-                    r_cells[0].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    if r_cells[0].paragraphs[0].runs: r_cells[0].paragraphs[0].runs[0].bold = True
-                    ans_text = q.get('sample_answer') or q.get('answer') or 'Học sinh trình bày đúng nội dung bài học.'
-                    r_cells[1].text = ans_text
-                    r_cells[2].text = f"{point_label(q_pts)} điểm"
-                    r_cells[2].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-
-                if q.get('equivalent_answer_policy'):
-                    r_cells = t_es.add_row().cells
-                    r_cells[0].merge(r_cells[2])
-                    r_cells[0].width = Cm(16.0)
-                    r_cells[0].text = f"Lưu ý: {_scaled_policy(q)}"
-                    r_cells[0].paragraphs[0].runs[0].italic = True
-                    _set_cell_bg(r_cells[0], 'F9FAFC')
-                for ri in range(group_start, len(t_es.rows)):
-                    row = t_es.rows[ri]
-                    row._tr.get_or_add_trPr().append(OxmlElement('w:cantSplit'))
-                    for cell in row.cells:
-                        for paragraph in cell.paragraphs:
-                            paragraph.paragraph_format.keep_with_next = ri < len(t_es.rows)-1
+            _add_essay_rubric_table(doc, es_questions)
             p_sp = doc.add_paragraph()
             p_sp.paragraph_format.space_before = Pt(0); p_sp.paragraph_format.space_after = Pt(2)
 
@@ -1026,7 +1236,7 @@ def _docx(record, answers, revision):
             _add_text_lines(doc, p, _clean_question_text(q['question']), size=11)
 
             if kind == 'MC':
-                _format_mc_docx(doc, q.get('options', []), keep_with_next=True)
+                _format_mc_docx(doc, q.get('options', []), keep_with_next=True, content_width_cm=24.0)
             elif kind == 'YN':
                 p_prompt = doc.add_paragraph()
                 p_prompt.paragraph_format.left_indent = Cm(0.5)
@@ -1278,9 +1488,17 @@ def _docx(record, answers, revision):
     r_slash.font.color.rgb = RGBColor(100, 100, 100)
 
     fld2 = OxmlElement('w:fldSimple')
-    fld2.set(qn('w:instr'), 'NUMPAGES')
+    fld2.set(qn('w:instr'), total_field)
     foot._p.append(fld2)
 
+
+def _docx(record, answers, revision):
+    try:
+        from docx import Document  # noqa: F401
+    except ImportError as exc:
+        raise ServiceError('Chưa tìm thấy python-docx. Hãy chạy máy chủ bằng Python trong bộ công cụ Codex.', status=409) from exc
+    doc = _init_exam_doc_shell(record)
+    _render_exam_into_doc(doc, doc.sections[0], record, answers, revision, total_field='NUMPAGES')
     _apply_school_page_rules(doc)
     stream = io.BytesIO(); doc.save(stream); return stream.getvalue()
 
@@ -1512,6 +1730,7 @@ def _answer_grid_table(doc, title, rows, codes):
     from docx.oxml import OxmlElement
     p_sec = doc.add_paragraph()
     p_sec.paragraph_format.space_before = Pt(8); p_sec.paragraph_format.space_after = Pt(4)
+    p_sec.paragraph_format.keep_with_next = True
     r = p_sec.add_run(title)
     r.bold = True; r.font.size = Pt(11.5)
     tbl = doc.add_table(rows=1 + len(rows), cols=1 + len(codes))
@@ -1520,18 +1739,42 @@ def _answer_grid_table(doc, title, rows, codes):
     for ci, text in enumerate(['Câu'] + [f'Mã {code}' for code in codes]):
         cell = tbl.rows[0].cells[ci]
         cell.text = text; _set_cell_bg(cell, 'EBF0FA')
+        _set_cell_valign(cell, 'center')
+        _set_cell_margins(cell, top=40, bottom=40, left=50, right=50)
         cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-        if cell.paragraphs[0].runs: cell.paragraphs[0].runs[0].bold = True
+        if cell.paragraphs[0].runs:
+            cell.paragraphs[0].runs[0].bold = True
+            cell.paragraphs[0].runs[0].font.size = Pt(10.5)
     tbl.rows[0]._tr.get_or_add_trPr().append(OxmlElement('w:tblHeader'))
+    tbl.rows[0]._tr.get_or_add_trPr().append(OxmlElement('w:cantSplit'))
     slots = sorted(rows.keys(), key=lambda x: int(x) if str(x).isdigit() else 999)
     for ri, slot in enumerate(slots, 1):
-        cells = tbl.rows[ri].cells
+        row = tbl.rows[ri]
+        row._tr.get_or_add_trPr().append(OxmlElement('w:cantSplit'))
+        cells = row.cells
+        shade = 'F8FAFD' if ri % 2 == 0 else None
         cells[0].text = f'{slot}'
         cells[0].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-        if cells[0].paragraphs[0].runs: cells[0].paragraphs[0].runs[0].bold = True
+        _set_cell_valign(cells[0], 'center')
+        _set_cell_margins(cells[0], top=35, bottom=35, left=50, right=50)
+        if shade:
+            _set_cell_bg(cells[0], shade)
+        if cells[0].paragraphs[0].runs:
+            cells[0].paragraphs[0].runs[0].bold = True
+            cells[0].paragraphs[0].runs[0].font.size = Pt(10.5)
         for ci, code in enumerate(codes, 1):
-            cells[ci].text = str(rows[slot].get(code, '-'))
+            val = str(rows[slot].get(code, '-'))
+            cells[ci].text = val
             cells[ci].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+            _set_cell_valign(cells[ci], 'center')
+            _set_cell_margins(cells[ci], top=35, bottom=35, left=50, right=50)
+            if shade:
+                _set_cell_bg(cells[ci], shade)
+            if cells[ci].paragraphs[0].runs:
+                cells[ci].paragraphs[0].runs[0].font.size = Pt(10.5)
+                if len(val) == 1 and val in 'ABCD':
+                    cells[ci].paragraphs[0].runs[0].bold = True
+    return tbl
 
 
 def export_mapping_docx(rows, codes, meta=None, problems=None):
@@ -1627,21 +1870,64 @@ def export_answer_grid_docx(answer_grid: dict, title: str = "BẢNG ĐÁP ÁN T�
         ('yn', 'BẢNG ĐÁP ÁN TRẮC NGHIỆM ĐÚNG / SAI'),
         ('short', 'BẢNG ĐÁP ÁN TRẢ LỜI NGẮN'),
     ) if answer_grid.get(key) and codes]
+    grid_tables = []
     for index, (key, title) in enumerate(sections):
-        _answer_grid_table(doc, f'{ROMAN[index]}. {title}', answer_grid[key], codes)
+        grid_tables.append(_answer_grid_table(doc, f'{ROMAN[index]}. {title}', answer_grid[key], codes))
 
     # Grid widths and cell widths must both fit the actual printable area.
-    available = sec.page_width-sec.left_margin-sec.right_margin
-    for table in doc.tables:
+    available = min(Cm(24), sec.page_width - sec.left_margin - sec.right_margin)
+    for table in grid_tables:
         first = Cm(1.4)
-        widths = [first]+[(available-first)//(len(table.columns)-1)]*(len(table.columns)-1)
-        for col, width in zip(table.columns, widths): col.width = width
+        widths = [first] + [(available - first) // (len(table.columns) - 1)] * (len(table.columns) - 1)
+        for col, width in zip(table.columns, widths):
+            col.width = width
         for row in table.rows:
             for cell, width in zip(row.cells, widths):
                 cell.width = width
                 for paragraph in cell.paragraphs:
-                    paragraph.paragraph_format.space_after = Pt(2)
+                    paragraph.paragraph_format.space_before = Pt(0)
+                    paragraph.paragraph_format.space_after = Pt(1)
                     paragraph.paragraph_format.line_spacing = 1
+
+    es_rubrics = answer_grid.get('es_rubrics') or []
+    if es_rubrics:
+        sec_idx = len(sections)
+        roman_lbl = ROMAN[sec_idx] if sec_idx < len(ROMAN) else str(sec_idx + 1)
+        p_es = doc.add_paragraph()
+        p_es.paragraph_format.space_before = Pt(10)
+        p_es.paragraph_format.space_after = Pt(4)
+        p_es.paragraph_format.keep_with_next = True
+        r_es = p_es.add_run(f'{roman_lbl}. HƯỚNG DẪN CHẤM TỰ LUẬN')
+        r_es.bold = True
+        r_es.font.size = Pt(11.5)
+        _add_essay_rubric_table(doc, es_rubrics)
+
+    _apply_school_page_rules(doc)
+    bio = io.BytesIO()
+    doc.save(bio)
+    return bio.getvalue()
+
+
+def export_combined_exams_docx(exams: list) -> bytes:
+    """Gộp nhiều mã đề học sinh vào một tệp Word, mỗi mã sang trang mới và đánh số Trang 1/SECTIONPAGES riêng."""
+    if not exams:
+        raise ServiceError('Cần ít nhất một mã đề để gộp tệp in.', status=400)
+    try:
+        from docx.enum.section import WD_SECTION
+        from docx.oxml import parse_xml
+        from docx.oxml.ns import nsdecls, qn
+    except ImportError as exc:
+        raise ServiceError('Chưa tìm thấy python-docx.', status=409) from exc
+
+    doc = _init_exam_doc_shell(exams[0])
+    for idx, rec in enumerate(exams):
+        sec = doc.sections[0] if idx == 0 else doc.add_section(WD_SECTION.NEW_PAGE)
+        sectPr = sec._sectPr
+        for old_pg in list(sectPr.findall(qn('w:pgNumType'))):
+            sectPr.remove(old_pg)
+        sectPr.append(parse_xml(f'<w:pgNumType {nsdecls("w")} w:start="1"/>'))
+        _render_exam_into_doc(doc, sec, rec, answers=False, revision=False, total_field='SECTIONPAGES')
+
     _apply_school_page_rules(doc)
     bio = io.BytesIO()
     doc.save(bio)

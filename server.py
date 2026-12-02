@@ -193,6 +193,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._require_answers(ident, 'mapping')
                 raw, filename = service.export_permutation_mapping(ident)
                 return self._send(raw, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', filename=filename)
+            match_combined = re.fullmatch(r'/api/exams/([A-Za-z0-9_-]+)/combined-codes\.docx', path)
+            if match_combined:
+                ident = match_combined.group(1)
+                raw, filename = service.export_combined_exams(ident)
+                return self._send(raw, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', filename=filename)
+            match_grid = re.fullmatch(r'/api/exams/([A-Za-z0-9_-]+)/answer-grid\.docx', path)
+            if match_grid:
+                ident = match_grid.group(1)
+                self._require_answers(ident, 'answer-grid')
+                raw, filename = service.export_master_answer_grid(ident)
+                return self._send(raw, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', filename=filename)
             match_bundle = re.fullmatch(r'/api/exams/([A-Za-z0-9_-]+)/bundle\.zip', path)
             if match_bundle:
                 ident = match_bundle.group(1)

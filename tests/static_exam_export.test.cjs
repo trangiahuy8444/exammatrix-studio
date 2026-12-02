@@ -141,3 +141,32 @@ test('đề có chân trang Trang X/Y, phương án cùng dòng và điểm vi�
  assert.match(xml,/ĐỀ CHÍNH THỨC/);assert.match(xml,/PHẦN I\. TRẮC NGHIỆM NHIỀU LỰA CHỌN \(0,25 ĐIỂM\)/);assert.match(xml,/PHẦN II\. TRẮC NGHIỆM ĐÚNG SAI \(1,0 ĐIỂM\)/);assert.doesNotMatch(xml,/0\.25/);
  assert.doesNotMatch(xml,/Đúng<|>Sai</,'bản học sinh không có đáp án Đúng/Sai');
 });
+
+test('smart punctuation normalization, 2-row TNR compaction and vertical answerGridBytes',()=>{
+ const ex={title:'Đề nâng cấp',grade:8,subject_name:'Tin học',exam_type:'CK1',duration:45,status:'locked',questions:[
+  {id:'M1',type:'MC',slot_number:1,points:0.25,question:'Câu văn xuôi?',options:['Lưu trữ dữ liệu đám mây','Truyền thông tin qua mạng','Bảo mật tài khoản cá nhân','Xử lý bảng tính tự động'],correct:0},
+  {id:'M2',type:'MC',slot_number:2,points:0.25,question:'Biểu thức mã?',options:['type()','a + b = 10','com.vn','.docx'],correct:1},
+  {id:'E1',type:'ES',slot_number:1,points:1.0,max_score:1.0,question:'Tự luận?',rubric:[{criterion:'Nêu đúng hai bước đầu',points:0.5},{criterion:'Giải thích hợp lý ví dụ',points:0.5}]}
+ ]};
+ const xml=inspect(E.documentBytes(ex))['word/document.xml'];
+ assert.match(xml,/Lưu trữ dữ liệu đám mây\./);
+ assert.match(xml,/Xử lý bảng tính tự động\./);
+ assert.match(xml,/>type\(\)</);
+ assert.match(xml,/>a \+ b = 10</);
+ assert.match(xml,/>com\.vn</);
+ assert.match(xml,/>\.docx</);
+ // Medium Vietnamese prose options should fit 2 options per line (row 1 keeps with row 2)
+ assert.match(xml,/A\. <\/w:t><\/w:r><w:r><w:t xml:space="preserve">Lưu trữ dữ liệu đám mây\.<\/w:t><\/w:r>.*?<w:tab\/>.*?B\. <\/w:t><\/w:r><w:r><w:t xml:space="preserve">Truyền thông tin qua mạng\./);
+
+ const variants=['101','102','103','104'].map((code,idx)=>({...ex,exam_code:code,questions:[{...ex.questions[0],correct:idx},{...ex.questions[1],correct:(idx+1)%4},ex.questions[2]]}));
+ const gFiles=inspect(E.answerGridBytes(variants));
+ const gXml=gFiles['word/document.xml'];
+ for(const s of ['BẢNG ĐÁP ÁN TỔNG HỢP CÁC MÃ ĐỀ','Mã 101','Mã 102','Mã 103','Mã 104','HƯỚNG DẪN CHẤM TỰ LUẬN','Nêu đúng hai bước đầu.','0,5 điểm'])assert.ok(gXml.includes(s),s);
+ assert.match(gXml,/w:vMerge w:val="restart"/);
+
+ const cXml=inspect(E.combinedExamsBytes(variants))['word/document.xml'];
+ assert.equal((cXml.match(/<w:sectPr>/g)||[]).length,4,'4 mã đề phải chia 4 section riêng biệt');
+ assert.equal((cXml.match(/<w:pgNumType w:start="1"\/>/g)||[]).length,4,'mỗi mã đề đánh số trang lại từ 1');
+ for(const code of ['101','102','103','104'])assert.ok(cXml.includes('Mã đề: '+code));
+ assert.doesNotMatch(cXml,/ĐÁP ÁN VÀ HƯỚNG DẪN CHẤM|Nêu đúng hai bước đầu/,'tệp gộp in học sinh không được lộ đáp án');
+});

@@ -1414,8 +1414,9 @@ class BankService:
                 raise ServiceError('Đề cương đối chiếu phải cùng khối với đề kiểm tra.')
             sim_pct = float(resolve_similarity(payload.get('similarity_percent', 90)))
             sim_mode = payload.get('similarity_mode', 'min')
-            if sim_mode not in ('min', 'exact'):
+            if sim_mode not in ('min', 'exact', 'points'):
                 sim_mode = 'min'
+            keep_es_in_rev = bool(payload.get('keep_es_in_revision'))
             revision_hashes = {content_hash(q) for q in revision['questions']} if revision else set()
             bank = self._load_bank()['questions']
             rng = random.Random(str(payload.get('seed', '')))
@@ -1426,6 +1427,46 @@ class BankService:
             if forced is not None and (not isinstance(forced, list) or not all(isinstance(x, str) for x in forced)
                                        or len(forced) != len(set(forced)) or len(forced) != total_needed):
                 raise ServiceError('Danh sách câu chỉ định phải đủ số câu của ma trận, không trùng mã.')
+            # Precompute outside-revision slot targets for 'points' mode if requested
+            outside_cell_slots = {}
+            if forced is None and revision and sim_mode == 'points':
+                ability_pts = Decimal(str(payload.get('ability_points', 1)))
+                target_cents = int(round(float(ability_pts) * 100))
+                lv_rank = {'Vận dụng cao': 4, 'Vận dụng': 3, 'Hiểu': 2, 'Biết': 1}
+                kr_rank = {'ES': 4, 'SHORT': 3, 'YN': 2, 'MC': 1}
+                cand_items = []
+                for key, cell in cells.items():
+                    lesson, kind, level = key[:3]
+                    if keep_es_in_rev and kind == 'ES':
+                        continue
+                    unique, _ = self._cell_candidates(bank, grade, exam_type, template, key, subject_name=subj)
+                    out_cnt = sum(1 for q in unique if content_hash(q) not in revision_hashes)
+                    cov_cnt = len(unique) - out_cnt
+                    for idx, pts in enumerate(cell['points']):
+                        if out_cnt > 0 and cov_cnt >= 0:
+                            c = int(round(float(pts) * 100))
+                            r = lv_rank.get(level, 0) * 10 + kr_rank.get(kind, 0)
+                            if 0 < c <= target_cents:
+                                cand_items.append((key, idx, c, r))
+                best = [None] * (target_cents + 1)
+                best[0] = (0, 0, [])
+                for key, idx, c, r in cand_items:
+                    for s in range(target_cents, c - 1, -1):
+                        prev = best[s - c]
+                        if prev is None:
+                            continue
+                        cand = (prev[0] + 1, prev[1] + r, prev[2] + [(key, idx)])
+                        cur = best[s]
+                        if cur is None or cand[0] < cur[0] or (cand[0] == cur[0] and cand[1] > cur[1]):
+                            best[s] = cand
+                if best[target_cents] is None:
+                    raise ServiceError(
+                        f'Không chọn được câu ngoài đề cương tổng {float(ability_pts):g} điểm'
+                        + (' (đang giữ Tự luận 100% trong đề cương).' if keep_es_in_rev else '.')
+                    )
+                for key, idx in best[target_cents][2]:
+                    outside_cell_slots.setdefault(key, set()).add(idx)
+
             selected, missing, matched = [], [], 0
             used_forced_ids = set()
             for key, cell in cells.items():
@@ -1447,7 +1488,18 @@ class BankService:
                     covered = [q for q in unique if content_hash(q) in revision_hashes]
                     outside = [q for q in unique if content_hash(q) not in revision_hashes]
                     rng.shuffle(covered); rng.shuffle(outside)
-                    if sim_mode == 'exact' and outside_budget > 0 and outside:
+                    if sim_mode == 'points' and revision:
+                        want_out_indices = outside_cell_slots.get(key, set())
+                        cov_i, out_i = 0, 0
+                        chosen = []
+                        for slot_idx in range(cell['count']):
+                            if slot_idx in want_out_indices and out_i < len(outside):
+                                chosen.append(outside[out_i]); out_i += 1
+                            elif cov_i < len(covered):
+                                chosen.append(covered[cov_i]); cov_i += 1
+                            elif out_i < len(outside):
+                                chosen.append(outside[out_i]); out_i += 1
+                    elif sim_mode == 'exact' and outside_budget > 0 and outside and not (keep_es_in_rev and kind == 'ES' and len(covered) >= cell['count']):
                         take_out = min(len(outside), outside_budget, cell['count'])
                         take_cov = cell['count'] - take_out
                         if len(covered) < take_cov:
@@ -1477,7 +1529,15 @@ class BankService:
             if missing:
                 raise ServiceError('Ngân hàng chưa đủ câu theo ma trận.', {'shortages': missing})
             required = math.ceil((Decimal(str(sim_pct)) / Decimal('100')) * len(selected)) if revision else None
-            if revision and matched < required:
+            matched_pts = sum(float(q.get('points', 0)) for q in selected if q.get('in_revision'))
+            if revision and sim_mode == 'points':
+                want_pts = 10.0 - float(payload.get('ability_points', 1))
+                if matched_pts + 1e-6 < want_pts:
+                    raise ServiceError(
+                        f'Chưa đạt đúng {want_pts:g} điểm từ phiên bản đề cương.',
+                        {'matched_points': matched_pts, 'required_points': want_pts, 'revision_id': revision['id']},
+                    )
+            elif revision and matched < required:
                 msg = 'Chưa đạt ít nhất 90% nội dung từ phiên bản đề cương.' if sim_pct == 90 else f'Chưa đạt ít nhất {sim_pct:g}% nội dung từ phiên bản đề cương.'
                 raise ServiceError(msg,
                                    {'matched': matched, 'required': required, 'total': len(selected),
@@ -1494,6 +1554,8 @@ class BankService:
                         revision_id=revision['id'] if revision else None,
                         revision_match_count=matched if revision else None, revision_required_count=required,
                         similarity_target_percent=sim_pct, similarity_mode=sim_mode,
+                        keep_es_in_revision=keep_es_in_rev,
+                        **({'ability_points': float(payload.get('ability_points', 1))} if sim_mode == 'points' else {}),
                         question_count=len(selected), total_points=10, questions=selected,
                         profile=profile, allowed_kinds=list(kinds_allowed),
                         scoring_policy=exam_policy(payload.get('scoring_policy', (matrix or {}).get('scoring_policy')), exam_type),
@@ -2119,6 +2181,26 @@ class BankService:
             generated_exams = []
             answer_grid = {'codes': clean_codes, 'mc': {}, 'yn': {}, 'short': {}, 'es': {}}
 
+            # Latin-balanced target letter assignment for 4-option shufflable MC questions
+            latin_rng = random.Random(f"{seed or old['id']}_latin")
+            shufflable_mc_indices = [
+                mi for mi, mq in enumerate(q for q in old.get('questions', []) if q.get('type') == 'MC')
+                if len(mq.get('options', [])) == 4 and _can_shuffle_mc_options(mq)
+                and isinstance(mq.get('correct'), int) and 0 <= mq.get('correct') < 4
+            ]
+            target_pos = {}
+            for blk_start in range(0, len(shufflable_mc_indices), 4):
+                blk = shufflable_mc_indices[blk_start:blk_start + 4]
+                base = [0, 1, 2, 3]
+                shifts = [0, 1, 2, 3]
+                cols = [0, 1, 2, 3]
+                latin_rng.shuffle(base)
+                latin_rng.shuffle(shifts)
+                latin_rng.shuffle(cols)
+                for r_idx, mi in enumerate(blk):
+                    for c_idx, code in enumerate(clean_codes):
+                        target_pos[(mi, c_idx)] = base[(shifts[r_idx] + cols[c_idx % 4]) % 4]
+
             for idx, code in enumerate(clean_codes):
                 sub_seed = f"{seed or old['id']}_{code}_{idx}"
                 rng = random.Random(sub_seed)
@@ -2131,7 +2213,11 @@ class BankService:
                 new_ex['title'] = f"{base_title} - Mã đề {code}"
                 new_ex['created_at'] = now()
                 source_slots = {(s['kind'], s['number']): s for s in (new_ex.get('matrix_snapshot') or {}).get('slots', [])}
+                mc_counter = 0
                 for q in new_ex['questions']:
+                    if q.get('type') == 'MC':
+                        q['_tmp_mc_idx'] = mc_counter
+                        mc_counter += 1
                     if not q.get('slot_id') and source_slots:
                         source_slot = source_slots.get((q['type'], q.get('slot_number')))
                         if source_slot:
@@ -2150,6 +2236,7 @@ class BankService:
 
                 # Process MC questions (shuffle options & reassign slots)
                 for slot, q in enumerate(mc_qs, 1):
+                    mc_idx = q.pop('_tmp_mc_idx', None)
                     q['slot_number'] = slot
                     opts = q.get('options', [])
                     if shuffle_options and len(opts) >= 2 and _can_shuffle_mc_options(q):
@@ -2157,8 +2244,19 @@ class BankService:
                         orig_opts = list(opts)
                         orig_exps = q.get('option_explanations', [])
 
-                        perm = list(range(len(orig_opts)))
-                        rng.shuffle(perm)
+                        if len(opts) == 4 and (mc_idx, idx) in target_pos and isinstance(orig_correct, int) and 0 <= orig_correct < 4:
+                            target = target_pos[(mc_idx, idx)]
+                            others = [i for i in range(4) if i != orig_correct]
+                            rng.shuffle(others)
+                            perm = [None] * 4
+                            perm[target] = orig_correct
+                            it = iter(others)
+                            for pos in range(4):
+                                if perm[pos] is None:
+                                    perm[pos] = next(it)
+                        else:
+                            perm = list(range(len(orig_opts)))
+                            rng.shuffle(perm)
 
                         q['options'] = [orig_opts[i] for i in perm]
                         if orig_correct in perm:
@@ -2432,6 +2530,63 @@ class BankService:
             snapshot['content_sha256'] = matrix_digest(snapshot)
         return snapshot
 
+    def _resolve_exam_family(self, ident):
+        exam = self.get_record('exams', ident)
+        all_exams = self._records('exams')
+        family = [x for x in all_exams if x.get('parent_exam_id') == ident]
+        if not family:
+            if exam.get('parent_exam_id'):
+                parent_id = exam['parent_exam_id']
+                family = [x for x in all_exams if x.get('parent_exam_id') == parent_id]
+            else:
+                family = [exam]
+        family = sorted(family, key=lambda x: str(x.get('exam_code') or ''))
+        return exam, family
+
+    def export_combined_exams(self, ident):
+        from exports import export_combined_exams_docx
+        with self.lock:
+            exam, family = self._resolve_exam_family(ident)
+            grade = exam.get('grade', '')
+            raw = export_combined_exams_docx(family)
+            return raw, f'Bo_{len(family)}_Ma_De_Khoi_{grade}.docx'
+
+    def export_master_answer_grid(self, ident):
+        from exports import export_answer_grid_docx
+        with self.lock:
+            exam, family = self._resolve_exam_family(ident)
+            answer_grid_mc, answer_grid_yn, answer_grid_short = {}, {}, {}
+            codes, seen_codes = [], {}
+            for ex in family:
+                raw_code = str(ex.get('exam_code') or 'GOC').strip()
+                if raw_code in seen_codes:
+                    seen_codes[raw_code] += 1
+                    code = f"{raw_code}_{seen_codes[raw_code]}"
+                else:
+                    seen_codes[raw_code] = 1
+                    code = raw_code
+                codes.append(code)
+                for q in ex.get('questions', []):
+                    slot = q.get('slot_number', 1)
+                    if q.get('type') == 'MC':
+                        answer_grid_mc.setdefault(slot, {})[code] = mc_answer_letter(q)
+                    elif q.get('type') == 'YN':
+                        answer_grid_yn.setdefault(slot, {})[code] = ", ".join(
+                            f"{st.get('label', chr(97+si))}: {'Đ' if st.get('correct') else 'S'}"
+                            for si, st in enumerate(q.get('statements', []))
+                        )
+                    elif q.get('type') == 'SHORT':
+                        answer_grid_short.setdefault(slot, {})[code] = canonical_short_answer(q)
+            es_rubrics = [
+                {k: copy.deepcopy(q[k]) for k in ('slot_number', 'points', 'max_score', 'rubric', 'sample_answer', 'answer', 'equivalent_answer_policy') if k in q}
+                for q in family[0].get('questions', []) if q.get('type') == 'ES'
+            ]
+            grid_payload = {'codes': codes, 'mc': answer_grid_mc, 'yn': answer_grid_yn, 'short': answer_grid_short}
+            if es_rubrics:
+                grid_payload['es_rubrics'] = es_rubrics
+            raw = export_answer_grid_docx(grid_payload, meta=exam)
+            return raw, f'Bang_dap_an_tong_hop_Khoi_{exam.get("grade", "")}.docx'
+
     def export_exam_bundle(self, ident, matrix_service=None, fmt='docx'):
         import zipfile
         import io
@@ -2514,9 +2669,19 @@ class BankService:
                         elif q.get('type') == 'SHORT':
                             answer_grid_short.setdefault(slot, {})[code] = canonical_short_answer(q)
 
-                # Master Answer Grid
+                # Master Answer Grid & Combined Student Pack
                 if len(family) > 1 and fmt == 'docx':
+                    from exports import export_combined_exams_docx
+                    z.writestr(f"{folder_root}/01_De_thi_hoc_sinh/Bo_{len(family)}_Ma_De_Gop_In.docx", export_combined_exams_docx(family))
+                    included_components.append(f"Bộ {len(family)} mã đề gộp 1 file in liền (DOCX)")
+
+                    es_rubrics = [
+                        {k: copy.deepcopy(q[k]) for k in ('slot_number', 'points', 'max_score', 'rubric', 'sample_answer', 'answer', 'equivalent_answer_policy') if k in q}
+                        for q in family[0].get('questions', []) if q.get('type') == 'ES'
+                    ]
                     grid_payload = {'codes': codes, 'mc': answer_grid_mc, 'yn': answer_grid_yn, 'short': answer_grid_short}
+                    if es_rubrics:
+                        grid_payload['es_rubrics'] = es_rubrics
                     raw_grid = export_answer_grid_docx(grid_payload, meta=exam)
                     z.writestr(f"{folder_root}/02_Dap_an_va_Huong_dan_cham/Bang_dap_an_tong_hop_cac_ma_de.docx", raw_grid)
                     included_components.append("Bảng ma trận đáp án tổng hợp các mã đề (DOCX)")

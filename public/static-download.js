@@ -44,20 +44,41 @@
   if(['locked','published'].includes(record.status)&&record.questions&&record.exam_type&&!record.approved_hash)
    fail('Đề cũ thiếu dấu kiểm chứng lúc khóa. Hãy tạo bản chỉnh sửa và duyệt lại trước khi xuất.');
  }
+ function resolveFamilyMembers(record,data){
+  const family=record.parent_exam_id||record.id;
+  const members=(data.exams||[]).filter(e=>e.id===record.id||e.parent_exam_id===family||e.id===family);
+  const variants=members.filter(e=>e.parent_exam_id);
+  const picked=variants.length>=2?variants:members;
+  return picked.slice().sort((a,b)=>String(a.exam_code||'').localeCompare(String(b.exam_code||''),'vi',{numeric:true}));
+ }
  async function createDownload(path,input,options={}){
-  const data=clone(input),url=new URL(path,'https://pages.local'),match=/^\/api\/(exams|revisions|matrices)\/([^/]+)\/(export|bundle\.zip)$/.exec(url.pathname);
+  const data=clone(input),url=new URL(path,'https://pages.local'),match=/^\/api\/(exams|revisions|matrices)\/([^/]+)\/(export|bundle\.zip|combined-codes\.docx|answer-grid\.docx)$/.exec(url.pathname);
   if(!match)fail('Liên kết tải này chưa được hỗ trợ trên Pages.');
   const [,kind,rawId,action]=match,id=decodeURIComponent(rawId),record=find(data[kind],id),format=url.searchParams.get('format')||'docx';
   const answers=url.searchParams.get('answers')==='1',revision=kind==='revisions',warnings=[];
   if(kind!=='matrices'&&(!Array.isArray(record.questions)||!record.questions.length))fail('Hồ sơ chưa có câu hỏi thực tế; không thể xuất đề trống. Hãy tạo lại theo ma trận đã kiểm định.');
   if(options.subject&&(record.subject_name||'Tin học')!==options.subject)fail('Hồ sơ thuộc môn khác. Hãy chuyển đúng môn trước khi tải.');
-  if((answers||action==='bundle.zip'||url.searchParams.get('target')==='lms')&&options.canViewAnswers===false)fail('Tài khoản này không có quyền tải đáp án.');
+  if((answers||action==='bundle.zip'||action==='answer-grid.docx'||url.searchParams.get('target')==='lms')&&options.canViewAnswers===false)fail('Tài khoản này không có quyền tải đáp án.');
   if(format==='pdf')fail('Bản Pages chưa chuyển Word sang PDF. Hãy tải DOCX rồi dùng Microsoft Word xuất PDF theo quy trình của trường.');
   if(url.searchParams.get('target')==='lms')fail('Bản Pages chưa kiểm chứng tệp Word LMS cho đủ các dạng câu. Hãy dùng bản máy chủ để xuất LMS.');
   if(format!=='docx'&&format!=='json')fail('Bản Pages hiện hỗ trợ DOCX và JSON. Định dạng này cần bản máy chủ.');
   if(kind!=='matrices'&&(!Array.isArray(record.questions)||!record.questions.length))fail('Hồ sơ chưa có snapshot câu hỏi để xuất.');
   if(kind==='exams')await assertIntegrity(record);
   const prefix=(revision?'De_cuong_':kind==='matrices'?'Ma_tran_':answers?'Dap_an_':'De_hoc_sinh_')+readable(record);
+  if(action==='combined-codes.docx'){
+   if(kind!=='exams')fail('Chỉ hỗ trợ gộp mã đề cho hồ sơ đề kiểm tra.');
+   const gridMembers=resolveFamilyMembers(record,data).map(e=>withYear(e,data));
+   for(const e of gridMembers)await assertIntegrity(e);
+   if(typeof exporter.combinedExamsBytes!=='function')fail('Trình xuất chưa hỗ trợ gộp nhiều mã đề.');
+   return {bytes:exporter.combinedExamsBytes(gridMembers),mime:DOCX,filename:`Bo_${gridMembers.length}_Ma_De_${readable(record)}.docx`,warnings};
+  }
+  if(action==='answer-grid.docx'){
+   if(kind!=='exams')fail('Chỉ hỗ trợ bảng đáp án tổng hợp cho hồ sơ đề kiểm tra.');
+   const gridMembers=resolveFamilyMembers(record,data).map(e=>withYear(e,data));
+   for(const e of gridMembers)await assertIntegrity(e);
+   if(typeof exporter.answerGridBytes!=='function')fail('Trình xuất chưa hỗ trợ bảng đáp án tổng hợp.');
+   return {bytes:exporter.answerGridBytes(gridMembers,{title:record.title,subject_name:record.subject_name,grade:record.grade,exam_type:record.exam_type,school_year:withYear(record,data).school_year}),mime:DOCX,filename:`Bang_dap_an_tong_hop_${readable(record)}.docx`,warnings};
+  }
   if(action==='bundle.zip'){
    if(kind!=='exams'||format!=='docx')fail('Gói hồ sơ Pages chỉ hỗ trợ bộ đề Word DOCX.');
    const entries=[],family=record.parent_exam_id||record.id;
@@ -66,6 +87,15 @@
    for(const e of members){await assertIntegrity(e);const raw=e.exam_code||e.id,code=name(raw)+(codeCount.get(raw)>1?'_'+name(e.id):'');
     entries.push({name:'De_hoc_sinh_Ma_'+code+'.docx',data:exporter.documentBytes(withYear(e,data))});
     entries.push({name:'Dap_an_Ma_'+code+'.docx',data:exporter.documentBytes(withYear(e,data),{answers:true})});
+   }
+   if(members.length>1){
+    const gridMembers=resolveFamilyMembers(record,data).map(e=>withYear(e,data));
+    if(typeof exporter.combinedExamsBytes==='function'){
+     entries.push({name:`Bo_${gridMembers.length}_Ma_De_Gop_In.docx`,data:exporter.combinedExamsBytes(gridMembers)});
+    }
+    if(typeof exporter.answerGridBytes==='function'){
+     entries.push({name:'Bang_dap_an_tong_hop_cac_ma_de.docx',data:exporter.answerGridBytes(gridMembers,{title:record.title,subject_name:record.subject_name,grade:record.grade,exam_type:record.exam_type,school_year:withYear(record,data).school_year})});
+    }
    }
    const rev=record.revision_snapshot||data.revisions.find(r=>r.id===record.revision_id);
    if(rev){const scope=record.matrix_snapshot||data.matrices.find(m=>m.id===record.matrix_id),logo=await schoolLogo(options);

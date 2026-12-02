@@ -37,6 +37,46 @@
   }
   function text(v){if(v===undefined||v===null)return '';if(typeof v==='object')fail('Chưa hỗ trợ hình ảnh, phương trình hoặc đối tượng văn bản có cấu trúc.');const s=String(v);if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/u.test(s))fail('Chưa hỗ trợ ký tự điều khiển XML trong văn bản.');return s;}
   function esc(v){return text(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));}
+  // Chuẩn hóa dấu chấm cuối câu cho phương án/ý chấm văn xuôi; giữ nguyên mã, số, tên miền, từ đơn.
+  const VIET_DIACRITIC=/[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i;
+  const CODE_OR_URL=/(?:https?:\/\/|www\.|\.[a-z]{2,4}\b|[=+\-*/<>^]|::|\/\/|\*\*|\w+\s*\(|\{|\}|\[|\])/i;
+  const NUMERIC_UNIT=/^[\d\s.,:/+\-*%()]+(?:\s*(?:bit|byte|bytes|B|KB|MB|GB|TB|Hz|KHz|MHz|GHz|px|pt|cm|mm|m|km|s|ms|%))?$/i;
+  function normalizeOptionPeriod(value){
+    const s=text(value).replace(/\s+$/,'');
+    if(!s||/[\n`|]/.test(s))return s;
+    if(/[.?!:;…,)”"']$/.test(s))return s;
+    if(/^[.(<#\/=]/.test(s)||s.startsWith('>>>'))return s;
+    if(NUMERIC_UNIT.test(s)||CODE_OR_URL.test(s))return s;
+    const tokens=s.split(/\s+/).filter(Boolean);
+    if(tokens.length<2)return s;
+    if(tokens.length===2&&!VIET_DIACRITIC.test(s))return s;
+    return s+'.';
+  }
+  function normalizeRubricPeriod(value){
+    const s=text(value).replace(/\s+$/,'');
+    if(!s||/[\n`|]/.test(s))return s;
+    if(/[.?!:;…,)”"']$/.test(s)||/(?:^|\s)(?:đ|điểm)$/i.test(s))return s;
+    if(NUMERIC_UNIT.test(s)||CODE_OR_URL.test(s))return s;
+    const tokens=s.split(/\s+/).filter(Boolean);
+    if(tokens.length<2)return s;
+    if(tokens.length===2&&!VIET_DIACRITIC.test(s))return s;
+    return s+'.';
+  }
+  const TNR_EM={' ':0.25,'!':0.33,'"':0.41,'#':0.5,'$':0.5,'%':0.83,'&':0.78,"'":0.18,'(':0.33,')':0.33,'*':0.5,'+':0.56,',':0.25,'-':0.33,'.':0.25,'/':0.28,':':0.28,';':0.28,'<':0.56,'=':0.56,'>':0.56,'?':0.44,'@':0.92,'[':0.33,'\\':0.28,']':0.33,'^':0.47,'_':0.5,'`':0.33,'{':0.48,'|':0.2,'}':0.48,'~':0.54,a:0.44,b:0.5,c:0.44,d:0.5,e:0.44,f:0.33,g:0.5,h:0.5,i:0.28,j:0.28,k:0.5,l:0.28,m:0.78,n:0.5,o:0.5,p:0.5,q:0.5,r:0.33,s:0.39,t:0.28,u:0.5,v:0.5,w:0.72,x:0.5,y:0.5,z:0.44,A:0.72,B:0.67,C:0.67,D:0.72,E:0.61,F:0.56,G:0.72,H:0.72,I:0.33,J:0.39,K:0.72,L:0.61,M:0.89,N:0.72,O:0.72,P:0.56,Q:0.72,R:0.67,S:0.56,T:0.61,U:0.72,V:0.72,W:0.94,X:0.72,Y:0.72,Z:0.61};
+  function tnrWidthTwips(value,halfPts=26,bold=false){
+    const s=text(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    let em=0;
+    for(const ch of s){
+      if(ch==='đ')em+=0.5;
+      else if(ch==='Đ')em+=0.72;
+      else if(ch>='0'&&ch<='9')em+=0.5;
+      else if(TNR_EM[ch]!==undefined)em+=TNR_EM[ch];
+      else if(ch>= 'A'&&ch<='Z')em+=0.68;
+      else em+=0.48;
+    }
+    if(bold)em*=1.06;
+    return Math.round(em*(halfPts/2)*20);
+  }
   // Số thập phân theo cách viết tiếng Việt: 0,25; 1; 2,5.
   function num(v){const n=Number(v);if(!Number.isFinite(n))return text(v);return String(Number(n.toFixed(6))).replace('.',',');}
   // Nhãn phương án và nội dung cùng một dòng khi nội dung là một dòng văn bản thường.
@@ -130,7 +170,7 @@
     return '<w:tbl><w:tblPr><w:tblW w:w="'+total+'" w:type="dxa"/><w:jc w:val="'+jc+'"/><w:tblLayout w:type="fixed"/><w:tblBorders>'+edge+'</w:tblBorders><w:tblCellMar><w:left w:w="85" w:type="dxa"/><w:right w:w="85" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>'+widths.map(w=>'<w:gridCol w:w="'+w+'"/>').join('')+'</w:tblGrid>'+
       rows.map((row,ri)=>'<w:tr>'+(ri===0&&header?'<w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>':'<w:trPr><w:cantSplit/></w:trPr>')+row.map((c,ci)=>{
         const cell=typeof c==='object'&&c!==null&&!Array.isArray(c)?c:{text:c};
-        const paras=cell.paras||text(cell.text??'').split('\n').map(line=>P(R(line,{b:cell.b,i:cell.i,color:cell.color}),{jc:cell.jc||'left',before:40,after:40}));
+        const paras=cell.paras||text(cell.text??'').split('\n').map(line=>P(R(line,{b:cell.b,i:cell.i,color:cell.color,sz:cell.sz}),{jc:cell.jc||'left',before:cell.before??40,after:cell.after??40}));
         return '<w:tc><w:tcPr><w:tcW w:w="'+widths[ci]+'" w:type="dxa"/>'+(cell.vMerge?'<w:vMerge'+(cell.vMerge==='restart'?' w:val="restart"':'')+'/>':'')+(cell.fill?'<w:shd w:val="clear" w:color="auto" w:fill="'+cell.fill+'"/>':'')+'<w:vAlign w:val="'+(cell.vAlign||'center')+'"/></w:tcPr>'+(cell.vMerge==='continue'?P(''):paras)+'</w:tc>';
       }).join('')+'</w:tr>').join('')+'</w:tbl>';
   }
@@ -153,19 +193,28 @@
     const width=Math.floor(9000/cols);
     return T(rows.map((r,i)=>r.map(c=>({text:c,b:i===0,jc:i===0?'center':'left'}))),{widths:rows[0].map(()=>width)})+P('');
   }
-  // Phương án A–D: 4 trên một dòng nếu rất ngắn, 2 trên một dòng nếu vừa, còn lại mỗi phương án một dòng.
-  function optionLines(options,{indent,textWidth,o={}}){
+  // Phương án A–D: đo bề rộng Times New Roman để xếp 4 / 2 / 1 phương án mỗi dòng, đồng bộ keepNext.
+  function optionLines(options,{indent,textWidth,o={},sz=26}){
     const labels=options.map((_,j)=>String.fromCharCode(65+j)+'.');
     const plain=options.every(x=>!/[\n|`]/.test(text(x)));
-    const longest=Math.max(...options.map(x=>text(x).length));
-    const per=plain&&options.length===4?(longest<=12?4:longest<=30?2:1):1;
+    const normalized=plain?options.map(normalizeOptionPeriod):options.map(text);
+    let per=1;
+    if(plain&&normalized.length===4){
+      const usable=textWidth-indent;
+      const widths=normalized.map((opt,j)=>tnrWidthTwips(labels[j]+' ',sz,true)+tnrWidthTwips(opt,sz,false));
+      const maxW=Math.max(...widths);
+      if(maxW<=Math.floor(usable/4)-260)per=4;
+      else if(maxW<=Math.floor(usable/2)-320)per=2;
+    }
     const step=Math.floor((textWidth-indent)/per);
     const tabs=Array.from({length:per-1},(_,k)=>indent+step*(k+1));
+    const totalRows=Math.ceil(normalized.length/per);
     let out='';
-    for(let j=0;j<options.length;j+=per){
-      const chunk=options.slice(j,j+per);
-      if(per===1&&!plain){out+=content(options[j],{lead:R(labels[j]+' ',{b:true}),first:{...o,left:indent}});continue;}
-      out+=P(chunk.map((x,k)=>(k?R('\t'):'')+R(labels[j+k]+' ',{b:true})+R(x)).join(''),{...o,left:indent,tabs});
+    for(let j=0,rowIdx=0;j<normalized.length;j+=per,rowIdx++){
+      const chunk=normalized.slice(j,j+per);
+      const keepNext=rowIdx<totalRows-1;
+      if(per===1&&!plain){out+=content(normalized[j],{lead:R(labels[j]+' ',{b:true}),first:{...o,left:indent,keepNext}});continue;}
+      out+=P(chunk.map((x,k)=>(k?R('\t'):'')+R(labels[j+k]+' ',{b:true})+R(x)).join(''),{...o,left:indent,tabs,keepNext});
     }
     return out;
   }
@@ -216,9 +265,9 @@
   // ---- ĐỀ KIỂM TRA (mẫu "KHOI 9 - DE THI GIUA HK1"): A4 dọc, tiêu đề hai cột, đáp án ở phần riêng ----
   const EXAM_MARGIN={top:1134,right:1134,bottom:1134,left:1418,header:709,footer:709};
   const EXAM_TEXT=11906-1418-1134;
-  function examDocument(record,answers){
+  function examBodyXml(record,answers,{sectXml=''}={}){
     checkQuestions(record);
-    const sz=26,locked=['locked','published'].includes(record.status),[y1,y2]=schoolYear(record);
+    const locked=['locked','published'].includes(record.status),[y1,y2]=schoolYear(record);
     const period=PERIODS[record.exam_type]||'';
     const subject=upper(record.subject_name||'Tin học'),grade=record.grade?String(record.grade):'';
     const left=[P(R('SỞ GIÁO DỤC VÀ ĐÀO TẠO'),{jc:'center'}),P(R('THÀNH PHỐ HỒ CHÍ MINH'),{jc:'center'}),
@@ -244,13 +293,27 @@
     }
     body+=P(R('---HẾT---',{b:true}),{jc:'center',before:240});
     if(!answers){
-      body+=P(R('Học sinh không được sử dụng tài liệu. Giám thị không giải thích gì thêm.',{b:true,i:true}),{jc:'center'});
+      body+=P(R('Học sinh không được sử dụng tài liệu. Giám thị không giải thích gì thêm.',{b:true,i:true}),{jc:'center',...(sectXml?{sect:sectXml}:{})});
     }else{
       body+=P(R('Học sinh không được sử dụng tài liệu. Giám thị không giải thích gì thêm.',{b:true,i:true}),{jc:'center',sect:sectPr({margin:EXAM_MARGIN,hasHeader:false,restart:true})});
       body+=examAnswerKey(record,{period,y1,y2,subject,grade});
     }
+    return body;
+  }
+  function examDocument(record,answers){
+    const body=examBodyXml(record,answers);
     const footer=P(R('Trang ')+F('PAGE')+R('/')+F('SECTIONPAGES'),{jc:'right'});
-    return pack(body,{margin:EXAM_MARGIN,footer,size:sz,sect:()=>sectPr({margin:EXAM_MARGIN,hasHeader:false,restart:true,next:answers})});
+    return pack(body,{margin:EXAM_MARGIN,footer,size:26,sect:()=>sectPr({margin:EXAM_MARGIN,hasHeader:false,restart:true,next:answers})});
+  }
+  function combinedExamsBytes(exams){
+    if(!Array.isArray(exams)||!exams.length)fail('Cần ít nhất một mã đề hợp lệ để tạo tệp gộp in.');
+    let body='';
+    for(let i=0;i<exams.length;i++){
+      const sectXml=i<exams.length-1?sectPr({margin:EXAM_MARGIN,hasHeader:false,restart:true,next:i>0}):'';
+      body+=examBodyXml(exams[i],false,{sectXml});
+    }
+    const footer=P(R('Trang ')+F('PAGE')+R('/')+F('SECTIONPAGES'),{jc:'right'});
+    return pack(body,{margin:EXAM_MARGIN,footer,size:26,sect:()=>sectPr({margin:EXAM_MARGIN,hasHeader:false,restart:true,next:exams.length>1})});
   }
   function examAnswerKey(record,{period,y1,y2,subject,grade}){
     let out=P(R('ĐÁP ÁN VÀ HƯỚNG DẪN CHẤM',{b:true}),{jc:'center'});
@@ -274,11 +337,11 @@
         out+=T([['Câu','Đáp án','Điểm'].map(t=>({text:t,b:true,jc:'center'})),...part.items.map((q,i)=>[{text:nums[i],b:true,jc:'center'},{text:core.shortAnswerOf?core.shortAnswerOf(q):text(q.short_answer??q.correct_answer??q.answer)},{text:pts(q.points??0),jc:'center'}])],{widths:[1200,6644,1500]})+P('',{after:120});
       }
       if(part.type==='ES'){
-        const rows=[['Câu','Nội dung đáp án','Biểu điểm'].map(t=>({text:t,b:true,jc:'center'}))];
+        const rows=[['Câu','Nội dung đáp án','Biểu điểm'].map(t=>({text:t,b:true,jc:'center',fill:SHADE}))];
         part.items.forEach((q,i)=>{
           const rub=rubricRows(q,true),total=q.points!==undefined?pts(q.points)+' điểm':'';
-          const items=rub.length?rub.map(r=>({text:r.criterion,p:pts(r.points)+' điểm'})):[{text:text(q.answer||''),p:total}];
-          if(rub.length&&q.answer)items.unshift({text:text(q.answer),p:total,b:true});
+          const items=rub.length?rub.map(r=>({text:normalizeRubricPeriod(r.criterion),p:pts(r.points)+' điểm'})):[{text:normalizeRubricPeriod(q.answer||''),p:total}];
+          if(rub.length&&q.answer)items.unshift({text:normalizeRubricPeriod(q.answer),p:total,b:true});
           items.forEach((it,k)=>rows.push([k===0?{text:nums[i]+(total&&!(rub.length&&q.answer)?'\n('+total+')':''),b:true,jc:'center',vMerge:items.length>1?'restart':undefined}:{vMerge:'continue'},{text:it.text,b:it.b},{text:it.p,jc:'center',b:it.b}]));
         });
         out+=T(rows,{widths:[851,7567,926]});
@@ -335,8 +398,8 @@
           part.items.forEach((q,i)=>{
             body+=P(R('Câu '+nums[i]+':',{b:true}),{before:80,keepNext:true});
             const rub=rubricRows(q,false);
-            if(q.answer)body+=content(q.answer,{first:{jc:'both'},rest:{jc:'both'},sub:{jc:'both'}});
-            rub.forEach(r=>{body+=content(r.criterion,{first:{jc:'both'},rest:{jc:'both'},sub:{jc:'both'}});});
+            if(q.answer)body+=content(normalizeRubricPeriod(q.answer),{first:{jc:'both'},rest:{jc:'both'},sub:{jc:'both'}});
+            rub.forEach(r=>{body+=content(normalizeRubricPeriod(r.criterion),{first:{jc:'both'},rest:{jc:'both'},sub:{jc:'both'}});});
           });}
       });
     }
@@ -348,6 +411,64 @@
       header=P('<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="1" name="Logo trường"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImg"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>',{jc:'center'});
     }
     return pack(body,{margin:image?REV_MARGIN:{...REV_MARGIN,top:1134},footer,header,image,size:26});
+  }
+  function answerGridBytes(exams,options={}){
+    if(!Array.isArray(exams)||!exams.length)fail('Cần ít nhất một mã đề hợp lệ để tạo bảng đáp án tổng hợp.');
+    exams.forEach(checkQuestions);
+    const meta=Object.assign({},exams[0],options);
+    const [y1,y2]=schoolYear(meta),period=PERIODS[meta.exam_type]||'';
+    const subject=upper(meta.subject_name||'Tin học'),grade=meta.grade?String(meta.grade):'';
+    const codes=exams.map((e,idx)=>text(e.exam_code||String(idx+1)));
+    let body='';
+    if(meta.school_profile!==false)body+=P(R('TRƯỜNG TH, THCS VÀ THPT QUỐC TẾ Á CHÂU',{b:true,sz:24}),{jc:'center'});
+    body+=P(R('BẢNG ĐÁP ÁN TỔNG HỢP CÁC MÃ ĐỀ',{b:true,sz:28,color:RED}),{jc:'center'});
+    body+=P(R('MÔN: '+subject+(grade?' '+grade:'')+(period?' — KIỂM TRA '+period:'')+' — NĂM HỌC '+y1+' - '+y2,{b:true,sz:22}),{jc:'center',after:160});
+    const order=['MC','YN','SHORT','ES'];
+    const present=order.filter(t=>exams.some(e=>e.questions.some(q=>q.type===t)));
+    const roman=['I','II','III','IV'];
+    const firstW=Math.min(1100,Math.max(750,Math.floor(EXAM_TEXT/(codes.length+2))));
+    const codeW=Math.floor((EXAM_TEXT-firstW)/codes.length);
+    const gridWidths=[firstW,...codes.map(()=>codeW)];
+    present.forEach((kind,secIdx)=>{
+      const secPrefix=roman[secIdx]+'. ';
+      const byCode=exams.map(e=>e.questions.filter(q=>q.type===kind));
+      const maxRows=Math.max(...byCode.map(list=>list.length));
+      if(kind==='MC'||kind==='YN'||kind==='SHORT'){
+        const titleMap={MC:'BẢNG ĐÁP ÁN TRẮC NGHIỆM NHIỀU LỰA CHỌN',YN:'BẢNG ĐÁP ÁN TRẮC NGHIỆM ĐÚNG / SAI',SHORT:'BẢNG ĐÁP ÁN TRẢ LỜI NGẮN'};
+        body+=P(R(secPrefix+titleMap[kind],{b:true,sz:24}),{before:120,after:80,keepNext:true});
+        const rows=[[{text:'Câu',b:true,jc:'center',fill:SHADE,sz:22,before:30,after:30},...codes.map(c=>({text:'Mã '+c,b:true,jc:'center',fill:SHADE,sz:22,before:30,after:30}))]];
+        for(let r=0;r<maxRows;r++){
+          const slotLabel=String(byCode[0][r]?.slot_number??(r+1));
+          const shade=r%2===1?'F8FAFD':'';
+          const rowCells=[{text:slotLabel,b:true,jc:'center',fill:shade,sz:21,before:20,after:20}];
+          for(let ci=0;ci<exams.length;ci++){
+            const q=byCode[ci][r];
+            let val='—';
+            if(q){
+              if(kind==='MC')val=mcLetter(q);
+              else if(kind==='YN')val=(q.statements||[]).map((s,si)=>text(s.label||'abcd'[si])+': '+ynValue(s)).join(', ');
+              else val=core.shortAnswerOf?core.shortAnswerOf(q):text(q.short_answer??q.correct_answer??q.answer);
+            }
+            rowCells.push({text:val,b:kind==='MC',jc:'center',fill:shade,sz:21,before:20,after:20});
+          }
+          rows.push(rowCells);
+        }
+        body+=T(rows,{widths:gridWidths,borderColor:'B0C0D0'})+P('',{after:100});
+      }else if(kind==='ES'){
+        body+=P(R(secPrefix+'HƯỚNG DẪN CHẤM TỰ LUẬN',{b:true,sz:24}),{before:140,after:80,keepNext:true});
+        const rows=[['Câu','Nội dung đáp án','Biểu điểm'].map(t=>({text:t,b:true,jc:'center',fill:SHADE,sz:22}))];
+        byCode[0].forEach((q,i)=>{
+          const slotLabel=String(q.slot_number??(i+1));
+          const rub=rubricRows(q,true),total=q.points!==undefined?pts(q.points)+' điểm':'';
+          const items=rub.length?rub.map(r=>({text:normalizeRubricPeriod(r.criterion),p:pts(r.points)+' điểm'})):[{text:normalizeRubricPeriod(q.sample_answer||q.answer||'Học sinh trình bày đúng nội dung bài học.'),p:total}];
+          if(rub.length&&q.answer)items.unshift({text:normalizeRubricPeriod(q.answer),p:total,b:true});
+          items.forEach((it,k)=>rows.push([k===0?{text:slotLabel+(total&&!(rub.length&&q.answer)?'\n('+total+')':''),b:true,jc:'center',vMerge:items.length>1?'restart':undefined,sz:22}:{vMerge:'continue'},{text:it.text,b:it.b,sz:22},{text:it.p,jc:'center',b:it.b,sz:22}]));
+        });
+        body+=T(rows,{widths:[851,7567,926],borderColor:'B0C0D0'});
+      }
+    });
+    const footer=P(R('Trang ')+F('PAGE')+R('/')+F('SECTIONPAGES'),{jc:'right'});
+    return pack(body,{margin:EXAM_MARGIN,footer,size:24});
   }
   function documentBytes(record,{answers=false,revision=false,logo=null}={}){
     return revision?revisionDocument(record,answers,logo):examDocument(record,answers);
@@ -377,5 +498,5 @@
     }
     return doc(body);
   }
-  return Object.freeze({zipFiles,documentBytes,matrixBytes,exportWarnings,limitations});
+  return Object.freeze({zipFiles,documentBytes,matrixBytes,answerGridBytes,combinedExamsBytes,exportWarnings,limitations});
 });
